@@ -1,6 +1,7 @@
 <?php
 if (!defined('BK_API')) { exit; }
 require_once __DIR__ . '/_mail.php';
+require_once __DIR__ . '/_nldesign.php';
 
 define('NL_CONSENT_VER', 'v1');
 
@@ -249,6 +250,7 @@ function nl_product_card($cfg, $pid, $en, $track) {
     $url = $site . '/?p=' . rawurlencode($slug) . ($en ? '&l=en' : '');
     if ($track) { $url = $site . '/api/nlt.php?c=' . $track[0] . '.' . $track[1] . '.' . nl_trk_sig($cfg, array('c', $track[0], $track[1], 'p:' . $p->id)) . '&p=' . rawurlencode($p->id) . ($en ? '&l=en' : ''); }
     $img = !empty($p->imageUrl) ? $site . '/assets/og-p/' . rawurlencode($slug) . '.jpg' : '';
+    if (!empty($p->imageUrl) && is_string($p->imageUrl) && preg_match('/^srv:([a-f0-9]{32}\.(jpg|png|webp|gif))$/', $p->imageUrl, $mm) && is_file(DATA_DIR . '/img/' . $mm[1])) { $img = $site . '/assets/nlc/' . $mm[1]; }
     return (object) array('product' => (object) array('name' => $name, 'price' => $price, 'url' => $url, 'img' => $img, 'label' => $en ? 'View in the shop' : 'Megnézem'));
 }
 function nl_body_blocks($cfg, $camp, $s, $body, $en, $trk) {
@@ -312,14 +314,23 @@ function nl_send_one($cfg, $camp, $s, $preview = false, $capture = false) {
         if ($trk) { $href = mail_site_url() . '/api/nlt.php?c=' . $camp['id'] . '.' . $s['id'] . '.' . nl_trk_sig($cfg, array('c', $camp['id'], $s['id'])); }
         $blocks[] = (object) array('links' => array((object) array('label' => $cl, 'href' => $href)));
     }
-    $it = (object) array('subject' => $subj, 'lang' => $useEn ? 'en' : 'hu', 'blocks' => $blocks);
+    $Dz = (isset($GLOBALS['bk_nl_design']) && is_array($GLOBALS['bk_nl_design'])) ? $GLOBALS['bk_nl_design'] : nld_get();
+    $pick = function ($k) use ($camp, $useEn) { $v = ($useEn && !empty($camp[$k . 'En'])) ? $camp[$k . 'En'] : (isset($camp[$k]) ? $camp[$k] : ''); return is_string($v) ? trim($v) : ''; };
+    $ctaArr = null;
+    if (!empty($camp['ctaLabel']) && !empty($camp['ctaUrl'])) { $ctaArr = array($cl, $href); }
+    $track = $trk ? array($camp['id'], $s['id']) : null;
+    $render = function () use ($Dz, $pick, $ctaArr, $useEn, $camp, $body, $subj, $tplF, $en, $fh, $ft, $cfg, $track) {
+        return nld_render(array('design' => $Dz, 'en' => $useEn, 'subject' => $subj, 'title' => $pick('title'), 'preheader' => $pick('preheader'), 'hero' => isset($camp['hero']) ? (string) $camp['hero'] : '',
+            'items' => nld_parse($body), 'cta' => $ctaArr, 'header' => trim($tplF['header'][$en ? 'en' : 'hu']), 'footHtml' => $fh, 'footText' => implode("\r\n\r\n", $ft),
+            'card' => function ($pid) use ($cfg, $useEn, $track) { return nl_product_card($cfg, $pid, $useEn, $track); }));
+    };
     if ($capture) {
-        list($text, $html) = mail_render($it);
+        list($text, $html) = $render();
         nl_frame_end();
         return array('subject' => ($preview ? '[TESZT] ' : '') . $subj, 'html' => $html, 'text' => $text);
     }
     try {
-        list($text, $html) = mail_render($it);
+        list($text, $html) = $render();
         $sender = nl_sender();
         mail_send(array($s['email']), ($preview ? '[TESZT] ' : '') . $subj, $text, $html, $sender, $sender);
         $err = null;

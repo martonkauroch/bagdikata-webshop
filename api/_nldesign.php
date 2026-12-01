@@ -1,0 +1,133 @@
+<?php
+if (!defined('BK_API')) { exit; }
+
+function nld_presets() {
+    return array(
+        'natur' => array('bg' => '#f3ede4', 'card' => '#fffdf9', 'text' => '#2b2523', 'muted' => '#7a706a', 'accent' => '#8c4a2f', 'btnText' => '#ffffff', 'line' => '#e8dfd3', 'font' => 'serif', 'radius' => 14),
+        'feher' => array('bg' => '#f4f4f5', 'card' => '#ffffff', 'text' => '#18181b', 'muted' => '#71717a', 'accent' => '#18181b', 'btnText' => '#ffffff', 'line' => '#e4e4e7', 'font' => 'sans', 'radius' => 6),
+        'erdo' => array('bg' => '#eef1ea', 'card' => '#fcfdfb', 'text' => '#1f2a22', 'muted' => '#66705f', 'accent' => '#3f6b4a', 'btnText' => '#ffffff', 'line' => '#dbe3d6', 'font' => 'serif', 'radius' => 14),
+        'ejkek' => array('bg' => '#e9ecf3', 'card' => '#ffffff', 'text' => '#1a2238', 'muted' => '#5f6b85', 'accent' => '#2f4a8c', 'btnText' => '#ffffff', 'line' => '#d9deea', 'font' => 'sans', 'radius' => 10),
+    );
+}
+function nld_defaults() { $p = nld_presets(); return array_merge(array('preset' => 'natur', 'logo' => true), $p['natur']); }
+function nld_clean($in) {
+    $d = nld_defaults(); $in = is_array($in) ? $in : array(); $out = $d;
+    $P = nld_presets();
+    if (isset($in['preset']) && is_string($in['preset']) && (isset($P[$in['preset']]) || $in['preset'] === 'egyeni')) { $out['preset'] = $in['preset']; }
+    foreach (array('bg', 'card', 'text', 'muted', 'accent', 'btnText', 'line') as $k) {
+        if (isset($in[$k]) && is_string($in[$k]) && preg_match('/^#[0-9a-fA-F]{6}$/', $in[$k])) { $out[$k] = strtolower($in[$k]); }
+    }
+    if (isset($in['font']) && in_array($in['font'], array('serif', 'sans'), true)) { $out['font'] = $in['font']; }
+    if (isset($in['radius']) && is_numeric($in['radius'])) { $out['radius'] = max(0, min(24, (int) $in['radius'])); }
+    if (isset($in['logo'])) { $out['logo'] = (bool) $in['logo']; }
+    return $out;
+}
+function nld_get() { $raw = read_raw('nl_design'); return nld_clean($raw ? json_decode($raw, true) : null); }
+
+function nld_img_url($ref, $hero = false) {
+    if (!is_string($ref) || !preg_match('/^srv:([a-f0-9]{32})\.(jpg|png|webp|gif)$/', $ref, $m)) { return ''; }
+    if (!is_file(DATA_DIR . '/img/' . $m[1] . '.' . $m[2])) { return ''; }
+    return mail_site_url() . '/assets/' . ($hero ? 'nlh' : 'nli') . '/' . $m[1] . '.' . $m[2];
+}
+
+function nld_parse($body) {
+    $items = array(); $para = array(); $list = null;
+    $flush = function () use (&$items, &$para, &$list) {
+        if ($para) { $items[] = array('p', implode("\n", $para)); $para = array(); }
+        if ($list) { $items[] = array('ul', $list); $list = null; }
+    };
+    foreach (preg_split('/\r\n|\r|\n/', (string) $body) as $raw) {
+        $ln = rtrim($raw);
+        if (trim($ln) === '') { $flush(); continue; }
+        if (preg_match('/^\s*\[\[termek:([A-Za-z0-9_-]{1,80})\]\]\s*$/u', $ln, $m)) {
+            $flush();
+            $last = count($items) - 1;
+            if ($last >= 0 && $items[$last][0] === 'prod' && count($items[$last][1]) < 2 && empty($items[$last][2])) { $items[$last][1][] = $m[1]; }
+            else { $items[] = array('prod', array($m[1])); }
+            continue;
+        }
+        if (preg_match('/^\s*\[\[kep:(srv:[a-f0-9]{32}\.(?:jpg|png|webp|gif))\]\]\s*$/', $ln, $m)) { $flush(); $items[] = array('img', $m[1]); continue; }
+        if (preg_match('/^\s*---+\s*$/', $ln)) { $flush(); $items[] = array('hr'); continue; }
+        if (preg_match('/^\s*##\s+(.+)$/u', $ln, $m)) { $flush(); $items[] = array('h', trim($m[1])); continue; }
+        if (preg_match('/^\s*[-•*]\s+(.+)$/u', $ln, $m)) { if ($para) { $items[] = array('p', implode("\n", $para)); $para = array(); } if (!$list) { $list = array(); } $list[] = trim($m[1]); continue; }
+        if ($list) { $items[] = array('ul', $list); $list = null; }
+        $para[] = $ln;
+    }
+    $flush();
+    foreach ($items as $i => $it) { if ($it[0] === 'prod') { $items[$i][2] = true; } }
+    return $items;
+}
+
+function nld_inline($s, $D) {
+    $h = htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+    $h = preg_replace('/\*\*(.+?)\*\*/u', '<strong>$1</strong>', $h);
+    $h = preg_replace_callback('#https?://[^\s<>"\']+[^\s<>"\'.,;:!?)]#u', function ($m) use ($D) { return '<a href="' . $m[0] . '" style="color:' . $D['accent'] . ';text-decoration:underline">' . $m[0] . '</a>'; }, $h);
+    return nl2br($h);
+}
+function nld_plain($s) { return preg_replace('/\*\*(.+?)\*\*/u', '$1', (string) $s); }
+
+function nld_render($o) {
+    $D = $o['design']; $en = $o['en'];
+    $ff = $D['font'] === 'serif' ? "Georgia,'Times New Roman',serif" : "'Helvetica Neue',Helvetica,Arial,sans-serif";
+    $bf = "'Helvetica Neue',Helvetica,Arial,sans-serif";
+    $r = (int) $D['radius'];
+    $esc = function ($x) { return htmlspecialchars((string) $x, ENT_QUOTES, 'UTF-8'); };
+    $site = mail_site_url();
+    $H = array(); $T = array();
+    if ($o['title'] !== '') {
+        $H[] = '<h1 style="margin:0 0 18px;font-family:' . $ff . ';font-weight:400;font-size:30px;line-height:1.2;color:' . $D['text'] . '">' . $esc($o['title']) . '</h1>';
+        $T[] = mb_strtoupper($o['title'], 'UTF-8'); $T[] = '';
+    }
+    foreach ($o['items'] as $it) {
+        if ($it[0] === 'p') { $H[] = '<p style="margin:0 0 16px;font-family:' . $bf . ';font-size:16px;line-height:1.65;color:' . $D['text'] . '">' . nld_inline($it[1], $D) . '</p>'; $T[] = nld_plain($it[1]); $T[] = ''; }
+        elseif ($it[0] === 'h') { $H[] = '<h2 style="margin:26px 0 10px;font-family:' . $ff . ';font-weight:400;font-size:22px;line-height:1.3;color:' . $D['text'] . '">' . $esc($it[1]) . '</h2>'; $T[] = $it[1]; $T[] = str_repeat('-', min(40, mb_strlen($it[1], 'UTF-8'))); }
+        elseif ($it[0] === 'ul') {
+            $li = ''; foreach ($it[1] as $x) { $li .= '<tr><td valign="top" style="width:20px;padding:0 0 8px;font-family:' . $bf . ';font-size:16px;line-height:1.6;color:' . $D['accent'] . '">&#9679;</td><td style="padding:0 0 8px;font-family:' . $bf . ';font-size:16px;line-height:1.6;color:' . $D['text'] . '">' . nld_inline($x, $D) . '</td></tr>'; $T[] = '• ' . nld_plain($x); }
+            $H[] = '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 12px">' . $li . '</table>'; $T[] = '';
+        }
+        elseif ($it[0] === 'hr') { $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0"><tr><td align="center"><div style="width:64px;height:2px;background:' . $D['accent'] . ';opacity:.5;line-height:2px;font-size:0">&nbsp;</div></td></tr></table>'; $T[] = '* * *'; $T[] = ''; }
+        elseif ($it[0] === 'img') { $u = nld_img_url($it[1]); if ($u !== '') { $H[] = '<img src="' . $esc($u) . '" width="536" alt="" style="display:block;width:100%;max-width:536px;height:auto;margin:6px 0 20px;border:0;border-radius:' . max(0, $r - 4) . 'px">'; } }
+        elseif ($it[0] === 'prod') {
+            $cards = array();
+            foreach ($it[1] as $pid) { $c = call_user_func($o['card'], $pid); if ($c) { $cards[] = $c->product; } }
+            if (!$cards) { continue; }
+            $two = count($cards) === 2;
+            $cell = function ($p) use ($D, $ff, $bf, $esc, $r, $two) {
+                $img = !empty($p->img) ? '<a href="' . $esc($p->url) . '"><img src="' . $esc($p->img) . '" width="' . ($two ? 258 : 536) . '" alt="' . $esc($p->name) . '" style="display:block;width:100%;height:auto;border:0;border-radius:' . max(0, $r - 4) . 'px ' . max(0, $r - 4) . 'px 0 0"></a>' : '';
+                return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ' . $D['line'] . ';border-radius:' . max(0, $r - 4) . 'px;border-collapse:separate;background:' . $D['card'] . '">'
+                    . ($img !== '' ? '<tr><td style="padding:0">' . $img . '</td></tr>' : '')
+                    . '<tr><td style="padding:14px 16px 18px;text-align:' . ($two ? 'center' : 'left') . '"><div style="font-family:' . $ff . ';font-size:' . ($two ? 17 : 20) . 'px;line-height:1.3;color:' . $D['text'] . '">' . $esc($p->name) . '</div>'
+                    . ($p->price !== '' ? '<div style="font-family:' . $bf . ';font-size:14px;color:' . $D['muted'] . ';margin:4px 0 12px">' . $esc($p->price) . '</div>' : '<div style="height:10px"></div>')
+                    . '<a href="' . $esc($p->url) . '" style="display:inline-block;border:1.5px solid ' . $D['accent'] . ';color:' . $D['accent'] . ';padding:8px 18px;border-radius:999px;text-decoration:none;font-family:' . $bf . ';font-size:14px;font-weight:600">' . $esc($p->label) . '</a></td></tr></table>';
+            };
+            if ($two) { $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td width="50%" valign="top" style="padding-right:8px">' . $cell($cards[0]) . '</td><td width="50%" valign="top" style="padding-left:8px">' . $cell($cards[1]) . '</td></tr></table>'; }
+            else { $H[] = '<div style="margin:8px 0 22px">' . $cell($cards[0]) . '</div>'; }
+            foreach ($cards as $p) { $T[] = $p->name . ($p->price !== '' ? ' – ' . $p->price : ''); $T[] = $p->label . ': ' . $p->url; $T[] = ''; }
+        }
+    }
+    if ($o['cta']) {
+        $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0 4px"><tr><td align="center"><a href="' . $esc($o['cta'][1]) . '" style="display:inline-block;background:' . $D['accent'] . ';color:' . $D['btnText'] . ';padding:14px 30px;border-radius:999px;text-decoration:none;font-family:' . $bf . ';font-size:16px;font-weight:600">' . $esc($o['cta'][0]) . '</a></td></tr></table>';
+        $T[] = $o['cta'][0] . ': ' . $o['cta'][1]; $T[] = '';
+    }
+    $hero = $o['hero'] !== '' ? nld_img_url($o['hero'], true) : '';
+    list($lgu, $lgw) = mtpl_logo();
+    $head = '';
+    if ($D['logo']) { $head .= '<a href="' . $esc($site) . '" style="text-decoration:none"><img src="' . $esc($lgu) . '" width="' . max(48, (int) $lgw) . '" alt="Bagdi Kata" style="display:block;margin:0 auto;border:0"></a>'; }
+    if ($o['header'] !== '') { $head .= '<div style="font-family:' . $bf . ';font-size:11px;letter-spacing:2px;text-transform:uppercase;color:' . $D['muted'] . ';margin-top:' . ($D['logo'] ? 10 : 0) . 'px">' . $esc($o['header']) . '</div>'; }
+    $pre = $o['preheader'] !== '' ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">' . $esc($o['preheader']) . str_repeat('&#8199;&#847; ', 30) . '</div>' : '';
+    $html = '<!doctype html><html lang="' . ($en ? 'en' : 'hu') . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>' . $esc($o['subject']) . '</title>'
+        . '<style>@media (max-width:620px){.bk-pad{padding:24px 20px !important}.bk-two td{display:block !important;width:100% !important;padding:0 0 14px !important}}</style></head>'
+        . '<body style="margin:0;padding:0;background:' . $D['bg'] . '">' . $pre
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:' . $D['bg'] . '"><tr><td align="center" style="padding:28px 12px">'
+        . '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px">'
+        . ($head !== '' ? '<tr><td align="center" style="padding:0 0 22px">' . $head . '</td></tr>' : '')
+        . '<tr><td style="background:' . $D['card'] . ';border-radius:' . $r . 'px;overflow:hidden;border:1px solid ' . $D['line'] . '">'
+        . ($hero !== '' ? '<img src="' . $esc($hero) . '" width="600" alt="" style="display:block;width:100%;max-width:600px;height:auto;border:0;border-radius:' . $r . 'px ' . $r . 'px 0 0">' : '')
+        . '<div class="bk-pad" style="padding:36px 32px 30px">' . implode('', $H) . '</div></td></tr>'
+        . '<tr><td style="padding:22px 18px 0;font-family:' . $bf . ';font-size:12px;line-height:1.6;color:' . $D['muted'] . ';text-align:center">' . str_replace('color:#161314', 'color:' . $D['muted'], $o['footHtml'])
+        . '<p style="margin:8px 0 0">Bagdi Kata &middot; <a href="' . $esc($site) . '" style="color:' . $D['muted'] . '">' . $esc(preg_replace('#^https?://#i', '', $site)) . '</a></p></td></tr>'
+        . '</table></td></tr></table></body></html>';
+    $html = str_replace('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td width="50%"', '<table class="bk-two" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td width="50%"', $html);
+    $text = implode("\r\n", $T) . "\r\n\r\n-- \r\n" . $o['footText'] . "\r\n" . $site;
+    return array($text, $html);
+}

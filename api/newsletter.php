@@ -147,7 +147,10 @@ function nl_draft($d) {
     if ($subject === '' || trim($body) === '') { fail(400, 'A tárgy és a levél szövege kötelező.'); }
     if (($cl !== '' || $cu !== '') && (!preg_match('#^https://[^\s<>"]{4,300}$#i', $cu) || $cl === '')) { fail(400, 'A gombhoz címke és https:// kezdetű link is kell.'); }
     if (($subjectEn !== '') !== (trim($bodyEn) !== '')) { fail(400, 'Az angol változathoz tárgy és szöveg is kell (vagy mindkettő maradjon üresen).'); }
-    return array('subject' => $subject, 'body' => $body, 'subjectEn' => $subjectEn, 'bodyEn' => $bodyEn, 'ctaLabel' => $cu === '' ? '' : $cl, 'ctaLabelEn' => ($cu === '' || $subjectEn === '') ? '' : $clEn, 'ctaUrl' => $cu);
+    $one = function ($k, $max) use ($d) { return (isset($d->$k) && is_string($d->$k)) ? mb_substr(trim(preg_replace('/[\r\n\t]+/u', ' ', $d->$k)), 0, $max, 'UTF-8') : ''; };
+    $hero = (isset($d->hero) && is_string($d->hero) && preg_match('/^srv:[a-f0-9]{32}\.(jpg|png|webp|gif)$/', $d->hero)) ? $d->hero : '';
+    return array('subject' => $subject, 'body' => $body, 'subjectEn' => $subjectEn, 'bodyEn' => $bodyEn, 'ctaLabel' => $cu === '' ? '' : $cl, 'ctaLabelEn' => ($cu === '' || $subjectEn === '') ? '' : $clEn, 'ctaUrl' => $cu,
+        'title' => $one('title', 120), 'titleEn' => $subjectEn === '' ? '' : $one('titleEn', 120), 'preheader' => $one('preheader', 150), 'preheaderEn' => $subjectEn === '' ? '' : $one('preheaderEn', 150), 'hero' => $hero);
 }
 
 if ($act === 'list') { json_out(nl_snapshot()); }
@@ -181,7 +184,14 @@ if ($act === 'delete' || $act === 'unsub') {
     }
     json_out(nl_snapshot());
 }
+if ($act === 'design_get') { json_out(array('ok' => true, 'design' => nld_get(), 'presets' => nld_presets(), 'defaults' => nld_defaults())); }
+if ($act === 'design_save') {
+    $Dn = nld_clean(isset($d->design) ? json_decode(json_encode($d->design), true) : null);
+    write_raw('nl_design', json_encode($Dn));
+    json_out(array('ok' => true, 'design' => $Dn, 'presets' => nld_presets(), 'defaults' => nld_defaults()));
+}
 if ($act === 'preview') {
+    if (isset($d->design) && is_object($d->design)) { $GLOBALS['bk_nl_design'] = nld_clean(json_decode(json_encode($d->design), true)); }
     $dr = nl_draft($d);
     $lang = (isset($d->lang) && $d->lang === 'en') ? 'en' : 'hu';
     $fake = array('id' => '0000000000000000', 'email' => 'feliratkozo@example.com', 'lang' => $lang, 'consentAt' => date('c'));
