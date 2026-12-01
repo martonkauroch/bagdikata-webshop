@@ -418,7 +418,12 @@ function nl_send_one($cfg, $camp, $s, $preview = false, $capture = false, $web =
         $blocks[] = (object) array('links' => array((object) array('label' => $cl, 'href' => $href)));
     }
     $Dz = (isset($GLOBALS['bk_nl_design']) && is_array($GLOBALS['bk_nl_design'])) ? $GLOBALS['bk_nl_design'] : nld_get();
-    $pick = function ($k) use ($camp, $useEn) { $v = ($useEn && !empty($camp[$k . 'En'])) ? $camp[$k . 'En'] : (isset($camp[$k]) ? $camp[$k] : ''); return is_string($v) ? trim($v) : ''; };
+    $nmRaw = isset($s['name']) ? (string) $s['name'] : '';
+    if ($preview && trim($nmRaw) === '') { $nmRaw = $useEn ? 'Anna Smith' : 'Kiss Anna'; }
+    $who = nld_name($nmRaw, $useEn, $Dz);
+    $fillN = function ($x) use ($who) { return str_ireplace(array('{nev}', '{név}', '{name}'), $who, (string) $x); };
+    $subj = $fillN($subj); $body = $fillN($body);
+    $pick = function ($k) use ($camp, $useEn, $fillN) { $v = ($useEn && !empty($camp[$k . 'En'])) ? $camp[$k . 'En'] : (isset($camp[$k]) ? $camp[$k] : ''); return is_string($v) ? trim($fillN($v)) : ''; };
     $ctaArr = null;
     if (!empty($camp['ctaLabel']) && !empty($camp['ctaUrl'])) { $ctaArr = array($cl, $href); }
     $track = $trk ? array($camp['id'], $s['id']) : null;
