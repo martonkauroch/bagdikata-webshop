@@ -9,7 +9,7 @@ function nld_presets() {
         'ejkek' => array('noteBorder' => '#2f4a8c', 'noteBg' => '#e1e8f7', 'noteText' => '#1a2238', 'bg' => '#e9ecf3', 'card' => '#ffffff', 'text' => '#1a2238', 'muted' => '#5f6b85', 'accent' => '#2f4a8c', 'btnText' => '#ffffff', 'line' => '#d9deea', 'font' => 'sans', 'radius' => 10),
     );
 }
-function nld_defaults() { $p = nld_presets(); return array_merge(array('preset' => 'natur', 'logo' => true, 'badge' => array('hu' => 'Egyedi darab', 'en' => 'One of a kind'), 'teaser' => array('hu' => 'Nézd meg közelebbről →', 'en' => 'Take a closer look →'), 'soldBadge' => array('hu' => 'Elfogyott', 'en' => 'Sold out'), 'nameFallback' => array('hu' => 'Barátunk', 'en' => 'friend'), 'nameMode' => 'given'), $p['natur']); }
+function nld_defaults() { $p = nld_presets(); return array_merge(array('preset' => 'natur', 'logo' => true, 'badge' => array('hu' => 'Egyedi darab', 'en' => 'One of a kind'), 'teaser' => array('hu' => 'Nézd meg közelebbről →', 'en' => 'Take a closer look →'), 'soldBadge' => array('hu' => 'Elfogyott', 'en' => 'Sold out')), $p['natur']); }
 function nld_clean($in) {
     $d = nld_defaults(); $in = is_array($in) ? $in : array(); $out = $d;
     $P = nld_presets();
@@ -21,20 +21,8 @@ function nld_clean($in) {
     if (isset($in['font']) && in_array($in['font'], array('serif', 'sans'), true)) { $out['font'] = $in['font']; }
     if (isset($in['radius']) && is_numeric($in['radius'])) { $out['radius'] = max(0, min(24, (int) $in['radius'])); }
     if (isset($in['logo'])) { $out['logo'] = (bool) $in['logo']; }
-    if (isset($in['nameMode']) && in_array($in['nameMode'], array('given', 'full'), true)) { $out['nameMode'] = $in['nameMode']; }
-    foreach (array('badge', 'teaser', 'soldBadge', 'nameFallback') as $k) { foreach (array('hu', 'en') as $l) { if (isset($in[$k][$l]) && is_string($in[$k][$l])) { $out[$k][$l] = mb_substr(trim(preg_replace('/\s+/u', ' ', $in[$k][$l])), 0, 40, 'UTF-8'); } } }
+    foreach (array('badge', 'teaser', 'soldBadge') as $k) { foreach (array('hu', 'en') as $l) { if (isset($in[$k][$l]) && is_string($in[$k][$l])) { $out[$k][$l] = mb_substr(trim(preg_replace('/\s+/u', ' ', $in[$k][$l])), 0, 40, 'UTF-8'); } } }
     return $out;
-}
-function nld_name($raw, $en, $D) {
-    $n = trim(preg_replace('/\s+/u', ' ', preg_replace('/[\[\]\*{}<>#!\r\n\t]/u', ' ', preg_replace('#\S*(://|www\.)\S*#iu', ' ', (string) $raw))));
-    $n = mb_substr($n, 0, 60, 'UTF-8');
-    $fb = isset($D['nameFallback'][$en ? 'en' : 'hu']) ? trim($D['nameFallback'][$en ? 'en' : 'hu']) : '';
-    if ($n === '') { return $fb; }
-    if ((isset($D['nameMode']) ? $D['nameMode'] : 'given') === 'given') {
-        $p = array_values(array_filter(explode(' ', $n), function ($x) { return !preg_match('/^(dr|ifj|id|özv|prof|mr|mrs|ms|miss)\.?$/iu', $x); }));
-        if ($p) { $n = $en ? $p[0] : $p[count($p) - 1]; }
-    }
-    return $n;
 }
 function nld_get() { $raw = read_raw('nl_design'); return nld_clean($raw ? json_decode($raw, true) : null); }
 
