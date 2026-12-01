@@ -39,6 +39,14 @@ function nld_parse($body) {
     };
     foreach (preg_split('/\r\n|\r|\n/', (string) $body) as $raw) {
         $ln = rtrim($raw);
+        if (preg_match('/^\s*!!\s?(.*)$/u', $ln, $m)) {
+            if ($para || $list) { $flush(); }
+            $last = count($items) - 1;
+            if ($last >= 0 && $items[$last][0] === 'note' && empty($items[$last][2])) { $items[$last][1][] = $m[1]; }
+            else { $items[] = array('note', array($m[1])); }
+            continue;
+        }
+        if (isset($items[count($items) - 1]) && $items[count($items) - 1][0] === 'note') { $items[count($items) - 1][2] = true; }
         if (trim($ln) === '') { $flush(); continue; }
         if (preg_match('/^\s*\[\[termek:([A-Za-z0-9_-]{1,80})\]\]\s*$/u', $ln, $m)) {
             $flush();
@@ -93,6 +101,18 @@ function nld_render($o) {
         }
         elseif ($it[0] === 'hr') { $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0"><tr><td align="center"><div style="width:64px;height:2px;background:' . $D['accent'] . ';opacity:.5;line-height:2px;font-size:0">&nbsp;</div></td></tr></table>'; $T[] = '* * *'; $T[] = ''; }
         elseif ($it[0] === 'img') { $u = nld_img_url($it[1]); if ($u !== '') { $H[] = '<img src="' . $esc($u) . '" width="536" alt="" style="display:block;width:100%;max-width:536px;height:auto;margin:6px 0 20px;border:0;border-radius:' . max(0, $r - 4) . 'px">'; } }
+        elseif ($it[0] === 'note') {
+            $ls = $it[1]; while ($ls && trim(end($ls)) === '') { array_pop($ls); }
+            $ttl = ''; if ($ls && preg_match('/^##\s*(.+)$/u', trim($ls[0]), $mm)) { $ttl = trim($mm[1]); array_shift($ls); }
+            $paras = array(); $cur = array();
+            foreach ($ls as $x) { if (trim($x) === '') { if ($cur) { $paras[] = implode("\n", $cur); $cur = array(); } } else { $cur[] = $x; } }
+            if ($cur) { $paras[] = implode("\n", $cur); }
+            $Dn = $D; $Dn['accent'] = $D['btnText'];
+            $inner = ($ttl !== '' ? '<div style="font-family:' . $bf . ';font-size:12px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:' . $D['btnText'] . ';opacity:.85;margin:0 0 8px">' . $esc($ttl) . '</div>' : '');
+            foreach ($paras as $i => $pp) { $inner .= '<p style="margin:' . ($i ? '12px' : '0') . ' 0 0;font-family:' . $ff . ';font-size:20px;line-height:1.45;color:' . $D['btnText'] . '">' . nld_inline($pp, $Dn, $lk) . '</p>'; }
+            $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:10px 0 24px"><tr><td style="background:' . $D['accent'] . ';border-radius:' . max(6, $r - 2) . 'px;padding:24px 26px;text-align:center">' . $inner . '</td></tr></table>';
+            $T[] = '*** ' . ($ttl !== '' ? mb_strtoupper($ttl, 'UTF-8') . ': ' : '') . nld_plain(implode(' ', $paras)) . ' ***'; $T[] = '';
+        }
         elseif ($it[0] === 'coupon') {
             require_once __DIR__ . '/_coupon.php';
             $cp = coupon_find($it[1]); $pct = $cp && isset($cp['percent']) ? (int) $cp['percent'] : 0;
