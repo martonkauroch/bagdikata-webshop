@@ -251,7 +251,8 @@ function nl_product_card($cfg, $pid, $en, $track) {
     if ($track) { $url = $site . '/api/nlt.php?c=' . $track[0] . '.' . $track[1] . '.' . nl_trk_sig($cfg, array('c', $track[0], $track[1], 'p:' . $p->id)) . '&p=' . rawurlencode($p->id) . ($en ? '&l=en' : ''); }
     $img = !empty($p->imageUrl) ? $site . '/assets/og-p/' . rawurlencode($slug) . '.jpg' : '';
     if (!empty($p->imageUrl) && is_string($p->imageUrl) && preg_match('/^srv:([a-f0-9]{32}\.(jpg|png|webp|gif))$/', $p->imageUrl, $mm) && is_file(DATA_DIR . '/img/' . $mm[1])) { $img = $site . '/assets/nlc/' . $mm[1]; }
-    return (object) array('product' => (object) array('name' => $name, 'price' => $price, 'url' => $url, 'img' => $img, 'label' => $en ? 'View in the shop' : 'Megnézem'));
+    $sold = isset($p->stock) && is_numeric($p->stock) && $p->stock <= 0;
+    return (object) array('product' => (object) array('name' => $name, 'price' => $price, 'url' => $url, 'img' => $img, 'label' => $en ? 'View in the shop' : 'Megnézem', 'sold' => $sold));
 }
 function nl_body_blocks($cfg, $camp, $s, $body, $en, $trk) {
     $out = array(); $buf = array();

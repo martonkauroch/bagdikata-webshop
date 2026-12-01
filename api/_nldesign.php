@@ -9,7 +9,7 @@ function nld_presets() {
         'ejkek' => array('bg' => '#e9ecf3', 'card' => '#ffffff', 'text' => '#1a2238', 'muted' => '#5f6b85', 'accent' => '#2f4a8c', 'btnText' => '#ffffff', 'line' => '#d9deea', 'font' => 'sans', 'radius' => 10),
     );
 }
-function nld_defaults() { $p = nld_presets(); return array_merge(array('preset' => 'natur', 'logo' => true), $p['natur']); }
+function nld_defaults() { $p = nld_presets(); return array_merge(array('preset' => 'natur', 'logo' => true, 'badge' => array('hu' => 'Egyedi darab', 'en' => 'One of a kind'), 'teaser' => array('hu' => 'Nézd meg közelebbről →', 'en' => 'Take a closer look →'), 'soldBadge' => array('hu' => 'Elfogyott', 'en' => 'Sold out')), $p['natur']); }
 function nld_clean($in) {
     $d = nld_defaults(); $in = is_array($in) ? $in : array(); $out = $d;
     $P = nld_presets();
@@ -20,6 +20,7 @@ function nld_clean($in) {
     if (isset($in['font']) && in_array($in['font'], array('serif', 'sans'), true)) { $out['font'] = $in['font']; }
     if (isset($in['radius']) && is_numeric($in['radius'])) { $out['radius'] = max(0, min(24, (int) $in['radius'])); }
     if (isset($in['logo'])) { $out['logo'] = (bool) $in['logo']; }
+    foreach (array('badge', 'teaser', 'soldBadge') as $k) { foreach (array('hu', 'en') as $l) { if (isset($in[$k][$l]) && is_string($in[$k][$l])) { $out[$k][$l] = mb_substr(trim(preg_replace('/\s+/u', ' ', $in[$k][$l])), 0, 40, 'UTF-8'); } } }
     return $out;
 }
 function nld_get() { $raw = read_raw('nl_design'); return nld_clean($raw ? json_decode($raw, true) : null); }
@@ -110,17 +111,21 @@ function nld_render($o) {
             foreach ($it[1] as $pid) { $c = call_user_func($o['card'], $pid); if ($c) { $cards[] = $c->product; } }
             if (!$cards) { continue; }
             $two = count($cards) === 2;
-            $cell = function ($p) use ($D, $ff, $bf, $esc, $r, $two) {
+            $L = $en ? 'en' : 'hu';
+            $cell = function ($p) use ($D, $ff, $bf, $esc, $r, $two, $L) {
                 $img = !empty($p->img) ? '<a href="' . $esc($p->url) . '"><img src="' . $esc($p->img) . '" width="' . ($two ? 258 : 536) . '" alt="' . $esc($p->name) . '" style="display:block;width:100%;height:auto;border:0;border-radius:' . max(0, $r - 4) . 'px ' . max(0, $r - 4) . 'px 0 0"></a>' : '';
+                $bd = trim(!empty($p->sold) ? $D['soldBadge'][$L] : $D['badge'][$L]); $tz = trim($D['teaser'][$L]);
+                $badge = $bd !== '' ? '<div style="margin:0 0 8px"><span style="display:inline-block;background:' . (!empty($p->sold) ? $D['muted'] : $D['accent']) . ';color:' . $D['btnText'] . ';font-family:' . $bf . ';font-size:10.5px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;padding:4px 10px;border-radius:999px">' . $esc($bd) . '</span></div>' : '';
+                $teaser = $tz !== '' ? '<a href="' . $esc($p->url) . '" style="display:inline-block;margin-top:8px;font-family:' . $bf . ';font-size:14px;font-weight:600;color:' . $D['accent'] . ';text-decoration:none;border-bottom:1.5px solid ' . $D['accent'] . ';padding-bottom:1px">' . $esc($tz) . '</a>' : '';
                 return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ' . $D['line'] . ';border-radius:' . max(0, $r - 4) . 'px;border-collapse:separate;background:' . $D['card'] . '">'
                     . ($img !== '' ? '<tr><td style="padding:0">' . $img . '</td></tr>' : '')
-                    . '<tr><td style="padding:14px 16px 18px;text-align:' . ($two ? 'center' : 'left') . '"><div style="font-family:' . $ff . ';font-size:' . ($two ? 17 : 20) . 'px;line-height:1.3;color:' . $D['text'] . '">' . $esc($p->name) . '</div>'
-                    . ($p->price !== '' ? '<div style="font-family:' . $bf . ';font-size:14px;color:' . $D['muted'] . ';margin:4px 0 12px">' . $esc($p->price) . '</div>' : '<div style="height:10px"></div>')
-                    . '<a href="' . $esc($p->url) . '" style="display:inline-block;border:1.5px solid ' . $D['accent'] . ';color:' . $D['accent'] . ';padding:8px 18px;border-radius:999px;text-decoration:none;font-family:' . $bf . ';font-size:14px;font-weight:600">' . $esc($p->label) . '</a></td></tr></table>';
+                    . '<tr><td style="padding:16px 16px 18px;text-align:' . ($two ? 'center' : 'left') . '">' . $badge
+                    . '<a href="' . $esc($p->url) . '" style="text-decoration:none;font-family:' . $ff . ';font-size:' . ($two ? 18 : 21) . 'px;line-height:1.3;color:' . $D['text'] . '">' . $esc($p->name) . '</a>'
+                    . ($teaser !== '' ? '<div>' . $teaser . '</div>' : '') . '</td></tr></table>';
             };
             if ($two) { $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td width="50%" valign="top" style="padding-right:8px">' . $cell($cards[0]) . '</td><td width="50%" valign="top" style="padding-left:8px">' . $cell($cards[1]) . '</td></tr></table>'; }
             else { $H[] = '<div style="margin:8px 0 22px">' . $cell($cards[0]) . '</div>'; }
-            foreach ($cards as $p) { $T[] = $p->name . ($p->price !== '' ? ' – ' . $p->price : ''); $T[] = $p->label . ': ' . $p->url; $T[] = ''; }
+            foreach ($cards as $p) { $T[] = $p->name; $T[] = (trim($D['teaser'][$L]) !== '' ? trim($D['teaser'][$L]) . ' ' : '') . $p->url; $T[] = ''; }
         }
     }
     if ($o['cta']) {
