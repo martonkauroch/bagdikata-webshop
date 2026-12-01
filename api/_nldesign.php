@@ -3,10 +3,10 @@ if (!defined('BK_API')) { exit; }
 
 function nld_presets() {
     return array(
-        'natur' => array('bg' => '#f3ede4', 'card' => '#fffdf9', 'text' => '#2b2523', 'muted' => '#7a706a', 'accent' => '#8c4a2f', 'btnText' => '#ffffff', 'line' => '#e8dfd3', 'font' => 'serif', 'radius' => 14),
-        'feher' => array('bg' => '#f4f4f5', 'card' => '#ffffff', 'text' => '#18181b', 'muted' => '#71717a', 'accent' => '#18181b', 'btnText' => '#ffffff', 'line' => '#e4e4e7', 'font' => 'sans', 'radius' => 6),
-        'erdo' => array('bg' => '#eef1ea', 'card' => '#fcfdfb', 'text' => '#1f2a22', 'muted' => '#66705f', 'accent' => '#3f6b4a', 'btnText' => '#ffffff', 'line' => '#dbe3d6', 'font' => 'serif', 'radius' => 14),
-        'ejkek' => array('bg' => '#e9ecf3', 'card' => '#ffffff', 'text' => '#1a2238', 'muted' => '#5f6b85', 'accent' => '#2f4a8c', 'btnText' => '#ffffff', 'line' => '#d9deea', 'font' => 'sans', 'radius' => 10),
+        'natur' => array('noteBorder' => '#8c4a2f', 'noteBg' => '#f6e3c6', 'noteText' => '#2b2523', 'bg' => '#f3ede4', 'card' => '#fffdf9', 'text' => '#2b2523', 'muted' => '#7a706a', 'accent' => '#8c4a2f', 'btnText' => '#ffffff', 'line' => '#e8dfd3', 'font' => 'serif', 'radius' => 14),
+        'feher' => array('noteBorder' => '#18181b', 'noteBg' => '#fef3c7', 'noteText' => '#18181b', 'bg' => '#f4f4f5', 'card' => '#ffffff', 'text' => '#18181b', 'muted' => '#71717a', 'accent' => '#18181b', 'btnText' => '#ffffff', 'line' => '#e4e4e7', 'font' => 'sans', 'radius' => 6),
+        'erdo' => array('noteBorder' => '#3f6b4a', 'noteBg' => '#e2edda', 'noteText' => '#1f2a22', 'bg' => '#eef1ea', 'card' => '#fcfdfb', 'text' => '#1f2a22', 'muted' => '#66705f', 'accent' => '#3f6b4a', 'btnText' => '#ffffff', 'line' => '#dbe3d6', 'font' => 'serif', 'radius' => 14),
+        'ejkek' => array('noteBorder' => '#2f4a8c', 'noteBg' => '#e1e8f7', 'noteText' => '#1a2238', 'bg' => '#e9ecf3', 'card' => '#ffffff', 'text' => '#1a2238', 'muted' => '#5f6b85', 'accent' => '#2f4a8c', 'btnText' => '#ffffff', 'line' => '#d9deea', 'font' => 'sans', 'radius' => 10),
     );
 }
 function nld_defaults() { $p = nld_presets(); return array_merge(array('preset' => 'natur', 'logo' => true, 'badge' => array('hu' => 'Egyedi darab', 'en' => 'One of a kind'), 'teaser' => array('hu' => 'Nézd meg közelebbről →', 'en' => 'Take a closer look →'), 'soldBadge' => array('hu' => 'Elfogyott', 'en' => 'Sold out')), $p['natur']); }
@@ -14,7 +14,8 @@ function nld_clean($in) {
     $d = nld_defaults(); $in = is_array($in) ? $in : array(); $out = $d;
     $P = nld_presets();
     if (isset($in['preset']) && is_string($in['preset']) && (isset($P[$in['preset']]) || $in['preset'] === 'egyeni')) { $out['preset'] = $in['preset']; }
-    foreach (array('bg', 'card', 'text', 'muted', 'accent', 'btnText', 'line') as $k) {
+    if (isset($P[$out['preset']])) { $out = array_merge($out, $P[$out['preset']]); }
+    foreach (array('bg', 'card', 'text', 'muted', 'accent', 'btnText', 'line', 'noteBorder', 'noteBg', 'noteText') as $k) {
         if (isset($in[$k]) && is_string($in[$k]) && preg_match('/^#[0-9a-fA-F]{6}$/', $in[$k])) { $out[$k] = strtolower($in[$k]); }
     }
     if (isset($in['font']) && in_array($in['font'], array('serif', 'sans'), true)) { $out['font'] = $in['font']; }
@@ -107,10 +108,13 @@ function nld_render($o) {
             $paras = array(); $cur = array();
             foreach ($ls as $x) { if (trim($x) === '') { if ($cur) { $paras[] = implode("\n", $cur); $cur = array(); } } else { $cur[] = $x; } }
             if ($cur) { $paras[] = implode("\n", $cur); }
-            $Dn = $D; $Dn['accent'] = $D['btnText'];
-            $inner = ($ttl !== '' ? '<div style="font-family:' . $bf . ';font-size:12px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:' . $D['btnText'] . ';opacity:.85;margin:0 0 8px">' . $esc($ttl) . '</div>' : '');
-            foreach ($paras as $i => $pp) { $inner .= '<p style="margin:' . ($i ? '12px' : '0') . ' 0 0;font-family:' . $ff . ';font-size:20px;line-height:1.45;color:' . $D['btnText'] . '">' . nld_inline($pp, $Dn, $lk) . '</p>'; }
-            $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:10px 0 24px"><tr><td style="background:' . $D['accent'] . ';border-radius:' . max(6, $r - 2) . 'px;padding:24px 26px;text-align:center">' . $inner . '</td></tr></table>';
+            $nb = $D['noteBorder']; $nbg = $D['noteBg']; $ntx = $D['noteText'];
+            $Dn = $D; $Dn['accent'] = $nb;
+            $inner = ($ttl !== '' ? '<div style="font-family:' . $bf . ';font-size:12px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:' . $nb . ';margin:0 0 10px">&#9733;&nbsp; ' . $esc($ttl) . ' &nbsp;&#9733;</div>' : '');
+            foreach ($paras as $i => $pp) { $inner .= '<p style="margin:' . ($i ? '12px' : '0') . ' 0 0;font-family:' . $ff . ';font-size:20px;line-height:1.45;color:' . $ntx . '">' . nld_inline($pp, $Dn, $lk) . '</p>'; }
+            $rr = max(6, $r - 2);
+            $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:12px 0 26px"><tr><td style="border:2px solid ' . $nb . ';border-radius:' . $rr . 'px;padding:5px;background:' . $D['card'] . '">'
+                . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:' . $nbg . ';border:1.5px dashed ' . $nb . ';border-radius:' . max(4, $rr - 4) . 'px;padding:22px 24px;text-align:center">' . $inner . '</td></tr></table></td></tr></table>';
             $T[] = '*** ' . ($ttl !== '' ? mb_strtoupper($ttl, 'UTF-8') . ': ' : '') . nld_plain(implode(' ', $paras)) . ' ***'; $T[] = '';
         }
         elseif ($it[0] === 'coupon') {
