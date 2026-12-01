@@ -82,7 +82,8 @@ var CSTAT={sending:["amber","Folyamatban"],paused:["red","Szünetel"],done:["gre
 function NewsletterPage(){
   let[data,setData]=N.useState(null),[err,setErr]=N.useState(null),[ok,setOk]=N.useState(null);
   let NLE={subject:"",body:"",subjectEn:"",bodyEn:"",ctaLabel:"",ctaLabelEn:"",ctaUrl:"",title:"",titleEn:"",preheader:"",preheaderEn:"",hero:""};let[f,setF]=N.useState(()=>{try{let d=JSON.parse(localStorage.getItem("bk_nl_draft")||"null");if(d&&d.f)return{...NLE,...d.f}}catch(e){}return NLE}),[en,setEn]=N.useState(()=>{try{let d=JSON.parse(localStorage.getItem("bk_nl_draft")||"null");return!!(d&&d.en)}catch(e){return false}});
-  N.useEffect(()=>{try{localStorage.setItem("bk_nl_draft",JSON.stringify({f,en}))}catch(e){}},[f,en]);
+  let[editId,setEditId]=N.useState(()=>{try{let d=JSON.parse(localStorage.getItem("bk_nl_draft")||"null");return d&&d.editId||null}catch(e){return null}});
+  N.useEffect(()=>{try{localStorage.setItem("bk_nl_draft",JSON.stringify({f,en,editId}))}catch(e){}},[f,en,editId]);
   let[run,setRun]=N.useState(null),[q,setQ]=N.useState(""),[sf,setSf]=N.useState("all"),[lim,setLim]=N.useState(50);
   let stop=N.useRef(false);
   let load=()=>shared()?api("newsletter.php",{action:"list"}).then(setData).catch(e=>setErr(e.message)):0;
@@ -96,7 +97,7 @@ function NewsletterPage(){
   let runCampaign=async id=>{stop.current=false;setRun({id});try{for(;;){let r=await api("newsletter.php",{action:"campaign_send",id});setData(r);let c=r.campaigns.find(x=>x.id===id);if(!c||c.status!=="sending"||c.remaining===0){if(c)setOk("Kiküldés kész: "+c.sent+" elküldve"+(c.failed?", "+c.failed+" sikertelen":"")+".");if(c&&c.status==="paused")setErr("A kiküldés megszakadt: "+(c.lastError||"levélküldési hiba")+". A Folytatás gombbal újrapróbálhatod (a tárhelyek óránkénti levélkorlátja miatt érdemes várni).");break}if(stop.current){setOk("A kiküldés szünetel – a Folytatás gombbal újraindíthatod.");break}}}catch(e){setErr(e.message)}setRun(null);load()};
   let send=()=>{setErr(null);setOk(null);let n=data?data.counts.confirmed:0;if(!f.subject.trim()||!f.body.trim()){setErr("A tárgy és a levél szövege kötelező.");return}
     let ne=data?data.subscribers.filter(s=>s.lang==="en"&&s.status==="confirmed").length:0;if(!window.confirm("Elküldöd a hírlevelet "+n+" megerősített feliratkozónak"+(ne?" ("+(n-ne)+" magyar, "+ne+" angol nyelvű – "+(en?"ők az angol változatot kapják":"angol változat nélkül ők is a magyart kapják")+")":"")+"? A kiküldés nem vonható vissza. Javasolt előbb tesztlevelet küldeni magadnak."))return;
-    api("newsletter.php",{action:"campaign_create",...payload()}).then(r=>{setData(r);runCampaign(r.campaignId)}).catch(e=>setErr(e.message))};
+    api("newsletter.php",{action:"campaign_create",id:editId||void 0,...payload()}).then(r=>{setEditId(null);setData(r);runCampaign(r.campaignId)}).catch(e=>setErr(e.message))};
   let campAct=(action,id)=>api("newsletter.php",{action,id}).then(setData).catch(e=>setErr(e.message));
   let subAct=(action,s)=>{let m=action==="delete"?"Véglegesen törlöd ezt a címet ("+s.email+")? (Adattörlési kérésnél ez a teendő.)":"Leiratkoztatod ezt a címet ("+s.email+")? Többé nem kap hírlevelet.";if(window.confirm(m))api("newsletter.php",{action,id:s.id}).then(setData).catch(e=>setErr(e.message))};
   let subs=data?data.subscribers.filter(s=>(sf==="all"||s.status===sf)&&(!q.trim()||(s.email+" "+s.name).toLowerCase().includes(q.trim().toLowerCase()))):[];
@@ -108,12 +109,27 @@ function NewsletterPage(){
     h("div",{style:S.info},h("strong",null,"Hogyan jogszerű? "),"Hírlevelet csak olyannak küldhetsz, aki kifejezetten kérte (Grt. 6. §, GDPR). Ezért a pénztári jelölőnégyzet alapból üres, a feliratkozó e-mailben megerősíti a címét (kettős megerősítés), a hozzájárulás időpontját és forrását eltároljuk, és minden levél alján ott a leiratkozás. Csak a „Megerősített” címekre megy levél. Címeket ne importálj hozzájárulás nélkül. Az adatkezelési tájékoztatót a ",h("a",{href:"#/admin/jogi-szovegek",style:{textDecoration:"underline"}},"Jogi szövegek"),"ben szerkesztheted (nyilvános címe: /hirlevel)."),
     h("div",{style:{...S.grid,marginBottom:24},"data-testid":"nl-counts"},
       [["Megerősített",cnt.confirmed],["Megerősítésre vár",cnt.pending],["Leiratkozott",cnt.unsubscribed],["Összes cím",cnt.confirmed+cnt.pending+cnt.unsubscribed]].map(([l,n])=>h("div",{key:l,style:S.kpi},h("div",{style:S.kpiN},NF.format(n)),h("div",{style:S.kpiL},l)))),
-    h(NlEditor,{f,setF,en,setEn,trNow,trBusy,test,send,run,stop,data,cnt}),
-    h(Card,{title:"Korábbi kiküldések"},
-      !data||!data.campaigns.length?h("p",{style:S.sub},"Még nem küldtél hírlevelet."):
-      h("div",{style:scroll},h("table",{style:{width:"100%",borderCollapse:"collapse",minWidth:620}},h("thead",null,h("tr",null,["Időpont","Tárgy","Elküldve","Sikertelen","Állapot",""].map((x,i)=>h("th",{key:i,style:S.th},x)))),
-        h("tbody",null,data.campaigns.map(c=>{let[tone,lbl]=CSTAT[c.status]||["gray",c.status];return h("tr",{key:c.id},h("td",{style:S.td},fmtDate(c.createdAt)),h("td",{style:S.td},c.subject),h("td",{style:S.td},c.sent+" / "+c.total),h("td",{style:S.td},c.failed),h("td",{style:S.td},h(Badge,{tone},lbl)),
-          h("td",{style:S.td},(c.status==="sending"||c.status==="paused")&&c.remaining>0&&!run&&h("span",null,h("button",{type:"button",style:S.btn,onClick:()=>runCampaign(c.id)},"Folytatás")," ",h("button",{type:"button",style:S.btn,onClick:()=>campAct("campaign_cancel",c.id)},"Leállít"))))}))))),
+    h(NlEditor,{f,setF,en,setEn,trNow,trBusy,test,send,run,stop,data,cnt,editId,setEditId,setData,setOk,setErr}),
+    (()=>{let cs=data?data.campaigns:[],plan=cs.filter(c=>c.status==="draft"||c.status==="scheduled").sort((x,y)=>(x.status===y.status?0:x.status==="scheduled"?-1:1)||String(x.sendAt||"").localeCompare(String(y.sendAt||""))),past=cs.filter(c=>c.status!=="draft"&&c.status!=="scheduled"),pc=(n,d)=>d?Math.round(n/d*1000)/10+"%":"–";
+      let edit=c=>{if(editId!==c.id&&(f.subject.trim()||f.body.trim())&&!window.confirm("Betöltöd ezt a hírlevelet a szerkesztőbe? A szerkesztőben lévő jelenlegi szöveg helyére kerül."))return;api("newsletter.php",{action:"camp_get",id:c.id}).then(j=>{setF({subject:"",body:"",subjectEn:"",bodyEn:"",ctaLabel:"",ctaLabelEn:"",ctaUrl:"",title:"",titleEn:"",preheader:"",preheaderEn:"",hero:"",...j.f});setEn(!!(j.f.subjectEn||j.f.bodyEn));setEditId(j.id);setOk("Betöltve a szerkesztőbe: „"+j.f.subject+"”"+(j.sendAt?" – időzítve: "+fmtDate(j.sendAt):" (piszkozat)"));window.scrollTo({top:0,behavior:"smooth"})}).catch(e=>setErr(e.message))};
+      let del=c=>{if(window.confirm("Törlöd ezt a "+(c.status==="scheduled"?"időzített hírlevelet":"piszkozatot")+"? („"+c.subject+"”)"))api("newsletter.php",{action:"camp_delete",id:c.id}).then(r=>{setData(r);if(editId===c.id)setEditId(null)}).catch(e=>setErr(e.message))};
+      return h(N.Fragment,null,
+      h(Card,{title:"Időzített hírlevelek és piszkozatok",description:"Az időzített hírlevél a megadott időpont után magától kimegy (a szerver óránként – vagy amikor valaki megnyitja az oldalt – ellenőrzi). Kiküldés előtt bármikor szerkesztheted vagy törölheted."},
+        !plan.length?h("p",{style:S.sub},"Nincs időzített hírlevél vagy mentett piszkozat. A szerkesztő „Küldés” fülén időzíthetsz vagy menthetsz piszkozatot."):
+        h("div",{style:{display:"grid",gap:10},"data-testid":"nl-plan"},plan.map(c=>h("div",{key:c.id,"data-testid":"nl-plan-row",style:{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap",border:"1px solid "+(editId===c.id?"#111827":"#e5e7eb"),borderRadius:10,padding:"10px 14px",background:c.status==="scheduled"?"#f0fdf4":"#fafafa"}},
+          h(Badge,{tone:c.status==="scheduled"?"green":"gray"},c.status==="scheduled"?"Időzítve":"Piszkozat"),
+          h("div",{style:{flex:"1 1 240px",minWidth:0}},h("div",{style:{fontWeight:600,fontSize:14,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},c.subject),h("div",{style:S.sub},c.status==="scheduled"?"Kiküldés: "+fmtDate(c.sendAt):"Mentve: "+fmtDate(c.updatedAt||c.createdAt))),
+          editId===c.id&&h("span",{style:{fontSize:12,color:"#111827",fontWeight:600}},"szerkesztés alatt"),
+          h("button",{type:"button",style:S.btn,onClick:()=>edit(c),"data-testid":"nl-plan-edit"},"Szerkesztés"),
+          h("button",{type:"button",style:S.btnR,onClick:()=>del(c)},"Törlés"))))),
+      h(Card,{title:"Kiküldött hírlevelek",description:"Megnyitás: hányan nyitották meg (a képeket letiltó levelezőknél nem mérhető, ezért a valós szám ennél magasabb). Kattintás: hányan kattintottak a levélben bármelyik linkre, gombra vagy termékre. Részletes bontás: Statisztika › Hírlevél."},
+        !past.length?h("p",{style:S.sub},"Még nem küldtél hírlevelet."):
+        h("div",{style:scroll},h("table",{style:{width:"100%",borderCollapse:"collapse",minWidth:720},"data-testid":"nl-past"},h("thead",null,h("tr",null,["Időpont","Tárgy","Elküldve","Megnyitás","Kattintás","Állapot",""].map((x,i)=>h("th",{key:i,style:S.th},x)))),
+          h("tbody",null,past.map(c=>{let[tone,lbl]=CSTAT[c.status]||["gray",c.status];return h("tr",{key:c.id},h("td",{style:S.td},fmtDate(c.createdAt)),h("td",{style:{...S.td,maxWidth:260}},c.subject,c.auto&&h("div",{style:{fontSize:11,color:"#6b7280"}},"időzítve indult")),h("td",{style:S.td},c.sent+" / "+c.total+(c.failed?" ("+c.failed+" hiba)":"")),
+            h("td",{style:S.td},c.trk?h("span",null,h("strong",null,c.uniqueOpens)," ",h("span",{style:{color:"#6b7280"}},pc(c.uniqueOpens,c.sent))):"–"),
+            h("td",{style:S.td},c.trk?h("span",null,h("strong",null,c.uniqueClicks)," ",h("span",{style:{color:"#6b7280"}},pc(c.uniqueClicks,c.sent))):"–"),
+            h("td",{style:S.td},h(Badge,{tone},lbl)),
+            h("td",{style:S.td},(c.status==="sending"||c.status==="paused")&&c.remaining>0&&!run&&h("span",null,h("button",{type:"button",style:S.btn,onClick:()=>runCampaign(c.id)},"Folytatás")," ",h("button",{type:"button",style:S.btn,onClick:()=>campAct("campaign_cancel",c.id)},"Leállít"))))}))))))})(),
     h(Card,{title:"Feliratkozók",description:"A hozzájárulás időpontja és forrása a jogi megfelelés bizonyítéka – ne töröld, amíg nem kérik."},
       h("div",{style:{display:"flex",flexWrap:"wrap",gap:10,marginBottom:12,alignItems:"center"}},
         h("input",{style:{...S.inp,maxWidth:260},placeholder:"Keresés e-mail vagy név szerint",value:q,onChange:ev=>{setQ(ev.target.value);setLim(50)}}),
@@ -127,7 +143,11 @@ function NewsletterPage(){
     h(NlTplCard,null));
 }
 var NLD_PRE={natur:"Meleg, natúr",feher:"Letisztult fehér",erdo:"Erdőzöld",ejkek:"Éjkék"};
-function NlEditor({f,setF,en,setEn,trNow,trBusy,test,send,run,stop,data,cnt}){
+function NlEditor({f,setF,en,setEn,trNow,trBusy,test,send,run,stop,data,cnt,editId,setEditId,setData,setOk,setErr}){
+  let[when,setWhen]=N.useState(""),[svBusy,setSvBusy]=N.useState(false);
+  let editC=data&&editId?data.campaigns.find(c=>c.id===editId):null;
+  N.useEffect(()=>{if(editC&&editC.sendAt){let d=new Date(editC.sendAt),p=n=>String(n).padStart(2,"0");setWhen(d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes()))}},[editId,editC&&editC.sendAt]);
+  let saveCamp=sched=>{if(sched&&!when){setErr("Add meg az időpontot.");return}setSvBusy(true);setErr(null);setOk(null);api("newsletter.php",{action:"camp_save",id:editId||void 0,sendAt:sched?new Date(when).toISOString():"",...payload()}).then(r=>{setData(r);setEditId(r.savedId);setOk(sched?"Időzítve: "+fmtDate(new Date(when).toISOString())+" – a hírlevél ekkor magától kimegy. Lent, az „Időzített hírlevelek” listában látod.":"Piszkozat elmentve a szerverre.")}).catch(e=>setErr(e.message)).finally(()=>setSvBusy(false))};
   let[step,setStep]=N.useState("content"),[pv,setPv]=N.useState(null),[pvLang,setPvLang]=N.useState("hu"),[pvW,setPvW]=N.useState(620),[pvBusy,setPvBusy]=N.useState(false),[pvErr,setPvErr]=N.useState("");
   let[dz,setDz]=N.useState(null),[dzSaved,setDzSaved]=N.useState(""),[presets,setPresets]=N.useState({}),[dzMsg,setDzMsg]=N.useState(null),[pk,setPk]=N.useState(null);
   N.useEffect(()=>{if(!shared())return;api("newsletter.php",{action:"design_get"}).then(j=>{setDz(j.design);setDzSaved(JSON.stringify(j.design));setPresets(j.presets||{})}).catch(()=>{})},[]);
@@ -207,7 +227,15 @@ function NlEditor({f,setF,en,setEn,trNow,trBusy,test,send,run,stop,data,cnt}){
             run&&h("button",{type:"button",style:S.btn,onClick:()=>{stop.current=true}},"Szüneteltetés")),
           run&&data&&(()=>{let c=data.campaigns.find(x=>x.id===run.id);if(!c)return null;let done=c.sent+c.failed,pct=c.total?Math.round(done/c.total*100):0;return h("div",{role:"status"},h("div",{style:{fontSize:13,marginBottom:4}},"Küldés folyamatban: "+done+" / "+c.total+" – ne zárd be az oldalt."),h("div",{style:{height:8,background:"#e5e7eb",borderRadius:4}},h("div",{style:{height:8,borderRadius:4,width:pct+"%",background:"#4f46e5"}})))})(),
           h("p",{style:S.sub},"Előbb küldj tesztlevelet magadnak. A tárhelyek óránként korlátozhatják a kimenő levelek számát; ha a küldés megszakad, a Folytatás gomb onnan folytatja – senki nem kap kétszer levelet."),
-          h("button",{type:"button",style:{...S.btn,justifySelf:"start"},onClick:()=>{if(window.confirm("Törlöd a piszkozatot, és üres levéllel kezdesz?")){setF({subject:"",body:"",subjectEn:"",bodyEn:"",ctaLabel:"",ctaLabelEn:"",ctaUrl:"",title:"",titleEn:"",preheader:"",preheaderEn:"",hero:""});setEn(false);setStep("content")}}},"Új, üres levél"))),
+          h("div",{style:{border:"1px solid #e5e7eb",borderRadius:10,padding:14,background:"#fafafa",display:"grid",gap:10},"data-testid":"nl-schedule"},
+            h("strong",{style:{fontSize:14}},"Időzített kiküldés"+(editC&&editC.status==="scheduled"?" – jelenleg: "+fmtDate(editC.sendAt):"")),
+            h("div",{style:{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}},
+              h("input",{type:"datetime-local",style:{...S.inp,width:"auto"},value:when,min:(()=>{let d=new Date(Date.now()+5*60000),p=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes())})(),onChange:ev=>setWhen(ev.target.value),"data-testid":"nl-when"}),
+              h("button",{type:"button",style:{...S.btnD,opacity:(!ready||!when||svBusy)?.5:1},disabled:!shared()||!ready||!when||svBusy,onClick:()=>saveCamp(true),"data-testid":"nl-schedule-btn"},editC&&editC.status==="scheduled"?"Időzítés frissítése":"Időzítés"),
+              h("button",{type:"button",style:S.btn,disabled:!shared()||!ready||svBusy,onClick:()=>saveCamp(false),"data-testid":"nl-save-draft"},editC&&editC.status==="scheduled"?"Időzítés törlése (piszkozat marad)":"Mentés piszkozatként")),
+            h("p",{style:{...S.sub,margin:0}},"A megadott idő után a szerver magától kiküldi a levelet minden akkor megerősített feliratkozónak (legfeljebb óránként 120 levelet, hogy a tárhely korlátja ne akassza meg). Pontos indításhoz a cPanel időzített feladata (cron) 10–15 percenként fusson.")),
+          editId&&h("p",{style:{...S.sub,margin:0}},"Szerkesztés alatt: mentett "+(editC&&editC.status==="scheduled"?"időzített hírlevél":"piszkozat")+". ",h("button",{type:"button",style:{border:0,background:"none",color:"#1d4ed8",textDecoration:"underline",cursor:"pointer",padding:0,font:"inherit"},onClick:()=>setEditId(null)},"Leválasztás (új levélként kezelés)")),
+          h("button",{type:"button",style:{...S.btn,justifySelf:"start"},onClick:()=>{if(window.confirm("Törlöd a piszkozatot, és üres levéllel kezdesz?")){setEditId(null);setWhen("");setF({subject:"",body:"",subjectEn:"",bodyEn:"",ctaLabel:"",ctaLabelEn:"",ctaUrl:"",title:"",titleEn:"",preheader:"",preheaderEn:"",hero:""});setEn(false);setStep("content")}}},"Új, üres levél"))),
       h("div",{style:{position:"sticky",top:12}},
         h("div",{style:{display:"flex",flexWrap:"wrap",gap:6,alignItems:"center",marginBottom:8}},
           h("strong",{style:{fontSize:14,marginRight:"auto"}},"Élő előnézet"),

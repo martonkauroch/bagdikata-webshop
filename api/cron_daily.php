@@ -21,5 +21,6 @@ foreach ($r['lines'] as $l) { echo $l . "\n"; }
 $b = bk_backup_run(false, false);
 foreach ($b['lines'] as $l) { echo $l . "\n"; }
 try { require_once __DIR__ . '/_ig.php'; if (ig_refresh_if_needed()) { echo "instagram-kulcs megújítva\n"; } } catch (Throwable $e) { }
+try { $ns = nl_sched_run($cfg, 240); if ($ns) { echo 'hírlevél-kiküldés (időzített/folytatott): ' . $ns . " kampány\n"; } } catch (Throwable $e) { }
 try { $nr = nl_remind_run($cfg); if ($nr) { echo 'hírlevél-emlékeztető: ' . $nr . " elküldve\n"; } } catch (Throwable $e) { }
 if ($r['fail'] || $b['fail']) { exit(2); }

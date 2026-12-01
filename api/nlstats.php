@@ -19,7 +19,7 @@ $raw = read_raw('nl_stats'); $stats = $raw ? json_decode($raw, true) : array(); 
 $raw = read_raw('nl_campaigns'); $camps = $raw ? json_decode($raw, true) : array(); if (!is_array($camps)) { $camps = array(); }
 $out = array();
 foreach (array_slice($camps, 0, 20) as $c) {
-    if (!isset($c['id'])) { continue; }
+    if (!isset($c['id']) || (isset($c['status']) && in_array($c['status'], array('draft', 'scheduled'), true))) { continue; }
     $e = isset($stats[$c['id']]) ? $stats[$c['id']] : array();
     $links = array();
     foreach ((isset($e['l']) && is_array($e['l']) ? $e['l'] : array()) as $u => $k) { $links[] = array('url' => $u, 'n' => (int) $k); }

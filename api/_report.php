@@ -216,6 +216,7 @@ function bk_daily_tick() {
             bk_backup_run(false, false);
             if (!function_exists('nl_remind_run')) { require_once __DIR__ . '/_newsletter.php'; }
             nl_remind_run($cfg);
+            nl_sched_run($cfg, 25);
         } catch (Throwable $e) { }
     });
 }

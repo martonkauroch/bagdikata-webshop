@@ -58,10 +58,13 @@ function nld_parse($body) {
     return $items;
 }
 
-function nld_inline($s, $D) {
-    $h = htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
-    $h = preg_replace('/\*\*(.+?)\*\*/u', '<strong>$1</strong>', $h);
-    $h = preg_replace_callback('#https?://[^\s<>"\']+[^\s<>"\'.,;:!?)]#u', function ($m) use ($D) { return '<a href="' . $m[0] . '" style="color:' . $D['accent'] . ';text-decoration:underline">' . $m[0] . '</a>'; }, $h);
+function nld_inline($s, $D, $lnk = null) {
+    $parts = preg_split('#(https?://[^\s<>"\']+[^\s<>"\'.,;:!?)])#u', (string) $s, -1, PREG_SPLIT_DELIM_CAPTURE);
+    $h = '';
+    foreach ($parts as $i => $p) {
+        if ($i % 2 === 1) { $href = $lnk ? call_user_func($lnk, $p) : $p; $h .= '<a href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '" style="color:' . $D['accent'] . ';text-decoration:underline">' . htmlspecialchars($p, ENT_QUOTES, 'UTF-8') . '</a>'; }
+        else { $h .= preg_replace('/\*\*(.+?)\*\*/u', '<strong>$1</strong>', htmlspecialchars($p, ENT_QUOTES, 'UTF-8')); }
+    }
     return nl2br($h);
 }
 function nld_plain($s) { return preg_replace('/\*\*(.+?)\*\*/u', '$1', (string) $s); }
@@ -72,6 +75,7 @@ function nld_render($o) {
     $bf = "'Helvetica Neue',Helvetica,Arial,sans-serif";
     $r = (int) $D['radius'];
     $esc = function ($x) { return htmlspecialchars((string) $x, ENT_QUOTES, 'UTF-8'); };
+    $lk = isset($o['link']) && is_callable($o['link']) ? $o['link'] : null;
     $site = mail_site_url();
     $H = array(); $T = array();
     if ($o['title'] !== '') {
@@ -79,10 +83,10 @@ function nld_render($o) {
         $T[] = mb_strtoupper($o['title'], 'UTF-8'); $T[] = '';
     }
     foreach ($o['items'] as $it) {
-        if ($it[0] === 'p') { $H[] = '<p style="margin:0 0 16px;font-family:' . $bf . ';font-size:16px;line-height:1.65;color:' . $D['text'] . '">' . nld_inline($it[1], $D) . '</p>'; $T[] = nld_plain($it[1]); $T[] = ''; }
+        if ($it[0] === 'p') { $H[] = '<p style="margin:0 0 16px;font-family:' . $bf . ';font-size:16px;line-height:1.65;color:' . $D['text'] . '">' . nld_inline($it[1], $D, $lk) . '</p>'; $T[] = nld_plain($it[1]); $T[] = ''; }
         elseif ($it[0] === 'h') { $H[] = '<h2 style="margin:26px 0 10px;font-family:' . $ff . ';font-weight:400;font-size:22px;line-height:1.3;color:' . $D['text'] . '">' . $esc($it[1]) . '</h2>'; $T[] = $it[1]; $T[] = str_repeat('-', min(40, mb_strlen($it[1], 'UTF-8'))); }
         elseif ($it[0] === 'ul') {
-            $li = ''; foreach ($it[1] as $x) { $li .= '<tr><td valign="top" style="width:20px;padding:0 0 8px;font-family:' . $bf . ';font-size:16px;line-height:1.6;color:' . $D['accent'] . '">&#9679;</td><td style="padding:0 0 8px;font-family:' . $bf . ';font-size:16px;line-height:1.6;color:' . $D['text'] . '">' . nld_inline($x, $D) . '</td></tr>'; $T[] = '• ' . nld_plain($x); }
+            $li = ''; foreach ($it[1] as $x) { $li .= '<tr><td valign="top" style="width:20px;padding:0 0 8px;font-family:' . $bf . ';font-size:16px;line-height:1.6;color:' . $D['accent'] . '">&#9679;</td><td style="padding:0 0 8px;font-family:' . $bf . ';font-size:16px;line-height:1.6;color:' . $D['text'] . '">' . nld_inline($x, $D, $lk) . '</td></tr>'; $T[] = '• ' . nld_plain($x); }
             $H[] = '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 12px">' . $li . '</table>'; $T[] = '';
         }
         elseif ($it[0] === 'hr') { $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0"><tr><td align="center"><div style="width:64px;height:2px;background:' . $D['accent'] . ';opacity:.5;line-height:2px;font-size:0">&nbsp;</div></td></tr></table>'; $T[] = '* * *'; $T[] = ''; }
@@ -112,6 +116,7 @@ function nld_render($o) {
     $hero = $o['hero'] !== '' ? nld_img_url($o['hero'], true) : '';
     list($lgu, $lgw) = mtpl_logo();
     $head = '';
+    if (!empty($o['webUrl'])) { $head .= '<div style="font-family:' . $bf . ';font-size:11px;color:' . $D['muted'] . ';margin:0 0 14px">' . ($en ? 'Trouble viewing this e-mail? ' : 'Nem jelenik meg jól a levél? ') . '<a href="' . $esc($o['webUrl']) . '" style="color:' . $D['muted'] . ';text-decoration:underline">' . ($en ? 'View it in your browser' : 'Megnyitás böngészőben') . '</a></div>'; }
     if ($D['logo']) { $head .= '<a href="' . $esc($site) . '" style="text-decoration:none"><img src="' . $esc($lgu) . '" width="' . max(48, (int) $lgw) . '" alt="Bagdi Kata" style="display:block;margin:0 auto;border:0"></a>'; }
     if ($o['header'] !== '') { $head .= '<div style="font-family:' . $bf . ';font-size:11px;letter-spacing:2px;text-transform:uppercase;color:' . $D['muted'] . ';margin-top:' . ($D['logo'] ? 10 : 0) . 'px">' . $esc($o['header']) . '</div>'; }
     $pre = $o['preheader'] !== '' ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">' . $esc($o['preheader']) . str_repeat('&#8199;&#847; ', 30) . '</div>' : '';
@@ -128,6 +133,7 @@ function nld_render($o) {
         . '<p style="margin:8px 0 0">Bagdi Kata &middot; <a href="' . $esc($site) . '" style="color:' . $D['muted'] . '">' . $esc(preg_replace('#^https?://#i', '', $site)) . '</a></p></td></tr>'
         . '</table></td></tr></table></body></html>';
     $html = str_replace('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td width="50%"', '<table class="bk-two" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td width="50%"', $html);
+    if (!empty($o['webUrl'])) { array_unshift($T, ($en ? 'View in your browser: ' : 'Megnyitás böngészőben: ') . $o['webUrl'], ''); }
     $text = implode("\r\n", $T) . "\r\n\r\n-- \r\n" . $o['footText'] . "\r\n" . $site;
     return array($text, $html);
 }

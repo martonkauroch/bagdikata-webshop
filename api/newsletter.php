@@ -125,15 +125,20 @@ function nl_public($s) {
 }
 function nl_camps() { $raw = read_raw('nl_campaigns'); $a = $raw !== null ? json_decode($raw, true) : array(); return is_array($a) ? array_values($a) : array(); }
 function nl_camp_public($c) {
-    return array('id' => $c['id'], 'subject' => $c['subject'], 'createdAt' => $c['createdAt'], 'total' => (int) $c['total'], 'sent' => (int) $c['sent'], 'failed' => (int) $c['failed'],
-        'remaining' => count(isset($c['queue']) ? $c['queue'] : array()), 'status' => $c['status'], 'lastError' => isset($c['lastError']) ? $c['lastError'] : '');
+    static $st = null;
+    if ($st === null) { $raw = read_raw('nl_stats'); $st = $raw ? json_decode($raw, true) : array(); if (!is_array($st)) { $st = array(); } }
+    $e = isset($st[$c['id']]) ? $st[$c['id']] : array();
+    return array('id' => $c['id'], 'subject' => $c['subject'], 'createdAt' => $c['createdAt'], 'total' => (int) (isset($c['total']) ? $c['total'] : 0), 'sent' => (int) (isset($c['sent']) ? $c['sent'] : 0), 'failed' => (int) (isset($c['failed']) ? $c['failed'] : 0),
+        'remaining' => count(isset($c['queue']) ? $c['queue'] : array()), 'status' => $c['status'], 'lastError' => isset($c['lastError']) ? $c['lastError'] : '',
+        'sendAt' => isset($c['sendAt']) ? $c['sendAt'] : null, 'updatedAt' => isset($c['updatedAt']) ? $c['updatedAt'] : null, 'auto' => !empty($c['auto']), 'trk' => !empty($c['trk']),
+        'uniqueOpens' => isset($e['uo']) ? count($e['uo']) : 0, 'uniqueClicks' => isset($e['uc']) ? count($e['uc']) : 0, 'opens' => isset($e['o']) ? (int) $e['o'] : 0, 'clicks' => isset($e['c']) ? (int) $e['c'] : 0);
 }
 function nl_snapshot() {
     $subs = nl_list(); $n = array('confirmed' => 0, 'pending' => 0, 'unsubscribed' => 0);
     $pub = array();
     foreach ($subs as $s) { $st = isset($s['status']) ? $s['status'] : 'pending'; if (isset($n[$st])) { $n[$st]++; } $pub[] = nl_public($s); }
     usort($pub, function ($a, $b) { return strcmp((string) $b['consentAt'], (string) $a['consentAt']); });
-    $camps = array(); foreach (array_slice(nl_camps(), 0, 20) as $c) { $camps[] = nl_camp_public($c); }
+    $camps = array(); foreach (array_slice(nl_camps(), 0, 40) as $c) { $camps[] = nl_camp_public($c); }
     return array('ok' => true, 'subscribers' => $pub, 'counts' => $n, 'campaigns' => $camps);
 }
 function nl_draft($d) {
@@ -153,7 +158,48 @@ function nl_draft($d) {
         'title' => $one('title', 120), 'titleEn' => $subjectEn === '' ? '' : $one('titleEn', 120), 'preheader' => $one('preheader', 150), 'preheaderEn' => $subjectEn === '' ? '' : $one('preheaderEn', 150), 'hero' => $hero);
 }
 
-if ($act === 'list') { json_out(nl_snapshot()); }
+if ($act === 'list') { try { nl_sched_run($cfg, 15); } catch (Throwable $e) { } json_out(nl_snapshot()); }
+if ($act === 'camp_get') {
+    $cid = (isset($d->id) && is_string($d->id) && preg_match('/^[a-f0-9]{12}$/', $d->id)) ? $d->id : '';
+    $c = nl_camp_find($cid);
+    if (!$c) { fail(404, 'A hírlevél nem található.'); }
+    $f = array(); foreach (array('subject', 'body', 'subjectEn', 'bodyEn', 'ctaLabel', 'ctaLabelEn', 'ctaUrl', 'title', 'titleEn', 'preheader', 'preheaderEn', 'hero') as $k) { $f[$k] = isset($c[$k]) ? (string) $c[$k] : ''; }
+    json_out(array('ok' => true, 'id' => $c['id'], 'status' => $c['status'], 'sendAt' => isset($c['sendAt']) ? $c['sendAt'] : null, 'f' => $f));
+}
+if ($act === 'camp_save') {
+    $dr = nl_draft($d);
+    $cid = (isset($d->id) && is_string($d->id) && preg_match('/^[a-f0-9]{12}$/', $d->id)) ? $d->id : '';
+    $sendAt = null;
+    if (isset($d->sendAt) && is_string($d->sendAt) && $d->sendAt !== '') {
+        $ts = strtotime($d->sendAt);
+        if (!$ts) { fail(400, 'Hibás időpont.'); }
+        if ($ts < time() + 120) { fail(400, 'Az időzítés legalább 2 perccel későbbre szóljon (azonnali küldéshez a Kiküldés gombot használd).'); }
+        if ($ts > time() + 366 * 86400) { fail(400, 'Legfeljebb egy évre előre lehet időzíteni.'); }
+        $sendAt = date('c', $ts);
+    }
+    $ok = false; $newId = $cid !== '' ? $cid : bin2hex(random_bytes(6));
+    mutate_json('nl_campaigns', function ($cur) use ($dr, $cid, $sendAt, $newId, &$ok) {
+        $a = is_array($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); }
+        $rec = array_merge($dr, array('id' => $newId, 'trk' => 1, 'status' => $sendAt ? 'scheduled' : 'draft', 'sendAt' => $sendAt, 'updatedAt' => date('c'), 'total' => 0, 'sent' => 0, 'failed' => 0, 'queue' => array(), 'busyUntil' => 0, 'lastError' => ''));
+        if ($cid !== '') {
+            foreach ($a as $i => $c) { if (isset($c['id']) && $c['id'] === $cid) { if (!in_array($c['status'], array('draft', 'scheduled'), true)) { return $a; } $rec['createdAt'] = $c['createdAt']; $a[$i] = $rec; $ok = true; return array_values($a); } }
+            return $a;
+        }
+        $rec['createdAt'] = date('c'); $ok = true;
+        array_unshift($a, $rec);
+        return array_slice($a, 0, 60);
+    });
+    if (!$ok) { fail(409, 'Ez a hírlevél már nem szerkeszthető (kiküldés folyamatban vagy kész).'); }
+    $r = nl_snapshot(); $r['savedId'] = $newId; json_out($r);
+}
+if ($act === 'camp_delete') {
+    $cid = (isset($d->id) && is_string($d->id) && preg_match('/^[a-f0-9]{12}$/', $d->id)) ? $d->id : '';
+    mutate_json('nl_campaigns', function ($cur) use ($cid) {
+        $a = is_array($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); }
+        return array_values(array_filter($a, function ($c) use ($cid) { return !(isset($c['id']) && $c['id'] === $cid && in_array($c['status'], array('draft', 'scheduled'), true)); }));
+    });
+    json_out(nl_snapshot());
+}
 if ($act === 'tpl_get') { json_out(array('ok' => true, 'tpl' => nl_tpl(), 'defaults' => nl_tpl_defaults())); }
 if ($act === 'tpl_save') {
     $tp = nl_tpl_clean(isset($d->tpl) ? json_decode(json_encode($d->tpl), true) : null);
@@ -216,8 +262,15 @@ if ($act === 'campaign_create') {
     foreach (nl_list() as $s) { if (isset($s['status']) && $s['status'] === 'confirmed') { $queue[] = $s['id']; } }
     if (!count($queue)) { fail(400, 'Nincs megerősített feliratkozó, akinek a levelet ki lehetne küldeni.'); }
     $queue = array_slice($queue, 0, 5000);
+    $fromId = (isset($d->id) && is_string($d->id) && preg_match('/^[a-f0-9]{12}$/', $d->id)) ? $d->id : '';
+    if ($fromId !== '') {
+        mutate_json('nl_campaigns', function ($cur) use ($fromId) {
+            $a = is_array($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); }
+            return array_values(array_filter($a, function ($c) use ($fromId) { return !(isset($c['id']) && $c['id'] === $fromId && in_array($c['status'], array('draft', 'scheduled'), true)); }));
+        });
+    }
     $c = array_merge($dr, array('id' => bin2hex(random_bytes(6)), 'trk' => 1, 'createdAt' => date('c'), 'total' => count($queue), 'sent' => 0, 'failed' => 0, 'queue' => $queue, 'status' => 'sending', 'busyUntil' => 0, 'lastError' => ''));
-    mutate_json('nl_campaigns', function ($cur) use ($c) { $a = is_array($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); } array_unshift($a, $c); return array_slice($a, 0, 40); });
+    mutate_json('nl_campaigns', function ($cur) use ($c) { $a = is_array($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); } array_unshift($a, $c); return array_slice($a, 0, 60); });
     $r = nl_snapshot(); $r['campaignId'] = $c['id']; json_out($r);
 }
 if ($act === 'campaign_send' || $act === 'campaign_cancel') {
@@ -231,42 +284,8 @@ if ($act === 'campaign_send' || $act === 'campaign_cancel') {
         });
         json_out(nl_snapshot());
     }
-    $camp = null; $busy = false;
-    mutate_json('nl_campaigns', function ($cur) use ($cid, &$camp, &$busy) {
-        $a = is_array($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); }
-        foreach ($a as $i => $c) {
-            if ($c['id'] !== $cid) { continue; }
-            if (isset($c['busyUntil']) && (int) $c['busyUntil'] > time()) { $busy = true; break; }
-            if ($c['status'] === 'done' || $c['status'] === 'stopped' || !count($c['queue'])) { break; }
-            $a[$i]['busyUntil'] = time() + 45; $a[$i]['status'] = 'sending'; $camp = $c;
-        }
-        return array_values($a);
-    });
-    if ($busy) { fail(409, 'Ennél a kampánynál már fut egy kiküldés. Várj pár másodpercet.'); }
-    if (!$camp) { json_out(nl_snapshot()); }
-    @set_time_limit(60);
-    $byId = array(); foreach (nl_list() as $s) { if (isset($s['id'])) { $byId[$s['id']] = $s; } }
-    $done = array(); $sent = 0; $sentEn = 0; $failed = 0; $lastErr = ''; $streak = 0; $t0 = microtime(true);
-    foreach (array_slice($camp['queue'], 0, 20) as $sid) {
-        if (microtime(true) - $t0 > 25) { break; }
-        $done[] = $sid;
-        if (!isset($byId[$sid]) || !isset($byId[$sid]['status']) || $byId[$sid]['status'] !== 'confirmed') { continue; }
-        $err = nl_send_one($cfg, $camp, $byId[$sid]);
-        if ($err) { $failed++; $streak++; $lastErr = $err; mail_log('HIBA hírlevél: ' . $err); if ($streak >= 3) { break; } }
-        else { $sent++; $streak = 0; if (isset($byId[$sid]['lang']) && $byId[$sid]['lang'] === 'en') { $sentEn++; } }
-    }
-    if ($streak >= 3) { array_splice($done, -$streak); $failed -= $streak; }
-    mutate_json('nl_campaigns', function ($cur) use ($cid, $done, $sent, $sentEn, $failed, $lastErr, $streak) {
-        $a = is_array($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); }
-        foreach ($a as $i => $c) {
-            if ($c['id'] !== $cid) { continue; }
-            $q = array_values(array_diff($c['queue'], $done));
-            $a[$i]['queue'] = $q; $a[$i]['sent'] += $sent; $a[$i]['sentEn'] = (isset($c['sentEn']) ? (int) $c['sentEn'] : 0) + $sentEn; $a[$i]['failed'] += $failed; $a[$i]['busyUntil'] = 0;
-            if ($lastErr !== '') { $a[$i]['lastError'] = $lastErr; }
-            $a[$i]['status'] = ($streak >= 3) ? 'paused' : (count($q) ? 'sending' : 'done');
-        }
-        return array_values($a);
-    });
+    $r = nl_camp_batch($cfg, $cid, 20, 25);
+    if ($r === 'busy') { fail(409, 'Ennél a kampánynál már fut egy kiküldés. Várj pár másodpercet.'); }
     json_out(nl_snapshot());
 }
 fail(400, 'Ismeretlen művelet');

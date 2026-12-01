@@ -267,7 +267,98 @@ function nl_body_blocks($cfg, $camp, $s, $body, $en, $trk) {
     if ($buf) { $out[] = (object) array('lines' => $buf); }
     return $out ? $out : array((object) array('lines' => array('')));
 }
-function nl_send_one($cfg, $camp, $s, $preview = false, $capture = false) {
+function nl_camp_batch($cfg, $cid, $max, $maxSec, $rl = null) {
+    $camp = null; $busy = false;
+    mutate_json('nl_campaigns', function ($cur) use ($cid, &$camp, &$busy, $maxSec) {
+        $a = is_array($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); }
+        foreach ($a as $i => $c) {
+            if (!isset($c['id']) || $c['id'] !== $cid) { continue; }
+            if (isset($c['busyUntil']) && (int) $c['busyUntil'] > time()) { $busy = true; break; }
+            if (!in_array($c['status'], array('sending', 'paused'), true) || empty($c['queue'])) { break; }
+            $a[$i]['busyUntil'] = time() + $maxSec + 20; $a[$i]['status'] = 'sending'; $camp = $c;
+        }
+        return array_values($a);
+    });
+    if ($busy) { return 'busy'; }
+    if (!$camp) { return 'none'; }
+    @set_time_limit($maxSec + 40);
+    $byId = array(); foreach (nl_list() as $s) { if (isset($s['id'])) { $byId[$s['id']] = $s; } }
+    $done = array(); $sent = 0; $sentEn = 0; $failed = 0; $lastErr = ''; $streak = 0; $t0 = microtime(true); $limited = false;
+    foreach (array_slice($camp['queue'], 0, $max) as $sid) {
+        if (microtime(true) - $t0 > $maxSec) { break; }
+        if (!isset($byId[$sid]) || !isset($byId[$sid]['status']) || $byId[$sid]['status'] !== 'confirmed') { $done[] = $sid; continue; }
+        if ($rl && rl_blocked($rl[0], $rl[1], 3600)) { $limited = true; break; }
+        $done[] = $sid;
+        $err = nl_send_one($cfg, $camp, $byId[$sid]);
+        if ($rl) { rl_hit($rl[0], 3600); }
+        if ($err) { $failed++; $streak++; $lastErr = $err; mail_log('HIBA hírlevél: ' . $err); if ($streak >= 3) { break; } }
+        else { $sent++; $streak = 0; if (isset($byId[$sid]['lang']) && $byId[$sid]['lang'] === 'en') { $sentEn++; } }
+    }
+    if ($streak >= 3) { array_splice($done, -$streak); $failed -= $streak; }
+    mutate_json('nl_campaigns', function ($cur) use ($cid, $done, $sent, $sentEn, $failed, $lastErr, $streak) {
+        $a = is_array($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); }
+        foreach ($a as $i => $c) {
+            if (!isset($c['id']) || $c['id'] !== $cid) { continue; }
+            $q = array_values(array_diff($c['queue'], $done));
+            $a[$i]['queue'] = $q; $a[$i]['sent'] += $sent; $a[$i]['sentEn'] = (isset($c['sentEn']) ? (int) $c['sentEn'] : 0) + $sentEn; $a[$i]['failed'] += $failed; $a[$i]['busyUntil'] = 0;
+            if ($lastErr !== '') { $a[$i]['lastError'] = $lastErr; }
+            $a[$i]['status'] = ($streak >= 3) ? 'paused' : (count($q) ? 'sending' : 'done');
+            if (!count($q) && empty($c['doneAt'])) { $a[$i]['doneAt'] = date('c'); }
+        }
+        return array_values($a);
+    });
+    return $limited ? 'limit' : 'ok';
+}
+function nl_sched_run($cfg, $maxSec = 40) {
+    $lock = DATA_DIR . '/nl_sched.lock';
+    if (is_file($lock) && time() - filemtime($lock) < $maxSec + 30) { return 0; }
+    @touch($lock);
+    $raw = read_raw('nl_campaigns'); $all = $raw ? json_decode($raw, true) : array();
+    if (!is_array($all)) { return 0; }
+    $now = time(); $due = false; $work = false;
+    foreach ($all as $c) {
+        if (!isset($c['status'])) { continue; }
+        if ($c['status'] === 'scheduled' && !empty($c['sendAt']) && strtotime($c['sendAt']) <= $now) { $due = true; }
+        if ($c['status'] === 'sending' && !empty($c['queue']) && (int) (isset($c['busyUntil']) ? $c['busyUntil'] : 0) < $now && (!empty($c['auto']) || strtotime(isset($c['createdAt']) ? $c['createdAt'] : 'now') < $now - 900)) { $work = true; }
+    }
+    if (!$due && !$work) { @unlink($lock); return 0; }
+    if ($due) {
+        $queue = array(); foreach (nl_list() as $s) { if (isset($s['status']) && $s['status'] === 'confirmed') { $queue[] = $s['id']; } }
+        $queue = array_slice($queue, 0, 5000);
+        mutate_json('nl_campaigns', function ($cur) use ($queue, $now) {
+            $a = is_array($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); }
+            foreach ($a as $i => $c) {
+                if (isset($c['status']) && $c['status'] === 'scheduled' && !empty($c['sendAt']) && strtotime($c['sendAt']) <= $now) {
+                    $a[$i]['status'] = count($queue) ? 'sending' : 'done'; $a[$i]['queue'] = $queue; $a[$i]['total'] = count($queue); $a[$i]['auto'] = 1; $a[$i]['startedAt'] = date('c');
+                    mail_log('időzített hírlevél indul: ' . mb_substr((string) $c['subject'], 0, 60) . ' – ' . count($queue) . ' címzett');
+                }
+            }
+            return array_values($a);
+        });
+        $raw = read_raw('nl_campaigns'); $all = $raw ? json_decode($raw, true) : array();
+    }
+    $t0 = microtime(true); $n = 0;
+    foreach ($all as $c) {
+        if (!isset($c['status'], $c['id']) || $c['status'] !== 'sending' || empty($c['queue'])) { continue; }
+        if (empty($c['auto']) && strtotime(isset($c['createdAt']) ? $c['createdAt'] : 'now') >= $now - 900) { continue; }
+        $left = $maxSec - (microtime(true) - $t0); if ($left < 5) { break; }
+        $r = nl_camp_batch($cfg, $c['id'], 60, (int) $left, array('nlsched', 120));
+        $n++;
+        if ($r === 'limit') { mail_log('időzített hírlevél: óránkénti küldési korlát (120) elérve, a következő futáskor folytatódik'); break; }
+    }
+    @unlink($lock);
+    return $n;
+}
+function nl_body_urls($body) {
+    preg_match_all('#https?://[^\s<>"\']+[^\s<>"\'.,;:!?)]#u', (string) $body, $m);
+    return array_values(array_unique($m[0]));
+}
+function nl_camp_find($cid) {
+    $raw = read_raw('nl_campaigns'); $a = $raw ? json_decode($raw, true) : array();
+    foreach ((is_array($a) ? $a : array()) as $c) { if (isset($c['id']) && $c['id'] === $cid) { return $c; } }
+    return null;
+}
+function nl_send_one($cfg, $camp, $s, $preview = false, $capture = false, $web = false) {
     $en = (isset($s['lang']) && $s['lang'] === 'en');
     $hasEn = (!empty($camp['subjectEn']) && !empty($camp['bodyEn']));
     $subj = ($en && $hasEn) ? $camp['subjectEn'] : $camp['subject'];
@@ -296,7 +387,7 @@ function nl_send_one($cfg, $camp, $s, $preview = false, $capture = false) {
             . '<p style="margin:0 0 10px"><a href="' . htmlspecialchars($unsub) . '" style="color:#161314">' . $lab[0] . '</a> &middot; <a href="' . htmlspecialchars($priv) . '" style="color:#161314">' . $lab[1] . '</a> &middot; <a href="' . htmlspecialchars($impl) . '" style="color:#161314">' . $lab[2] . '</a></p>';
         $ft[] = $why . "\r\n" . $lab[0] . ': ' . $unsub . "\r\n" . $lab[1] . ': ' . $priv;
     }
-    $trk = !$preview && !$capture && isset($camp['id']) && is_string($camp['id']) && preg_match('/^[a-f0-9]{12}$/', $camp['id']) && isset($s['id']) && preg_match('/^[a-f0-9]{16}$/', (string) $s['id']);
+    $trk = !$preview && (!$capture || $web) && isset($camp['id']) && is_string($camp['id']) && preg_match('/^[a-f0-9]{12}$/', $camp['id']) && isset($s['id']) && preg_match('/^[a-f0-9]{16}$/', (string) $s['id']);
     if ($trk) { $fh .= '<img src="' . htmlspecialchars(mail_site_url() . '/api/nlt.php?o=' . $camp['id'] . '.' . $s['id'] . '.' . nl_trk_sig($cfg, array('o', $camp['id'], $s['id']))) . '" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">'; }
     $GLOBALS['bk_mail_footer_html'] = $fh;
     $GLOBALS['bk_mail_footer_text'] = implode("\r\n\r\n", $ft);
@@ -319,8 +410,16 @@ function nl_send_one($cfg, $camp, $s, $preview = false, $capture = false) {
     $ctaArr = null;
     if (!empty($camp['ctaLabel']) && !empty($camp['ctaUrl'])) { $ctaArr = array($cl, $href); }
     $track = $trk ? array($camp['id'], $s['id']) : null;
-    $render = function () use ($Dz, $pick, $ctaArr, $useEn, $camp, $body, $subj, $tplF, $en, $fh, $ft, $cfg, $track) {
-        return nld_render(array('design' => $Dz, 'en' => $useEn, 'subject' => $subj, 'title' => $pick('title'), 'preheader' => $pick('preheader'), 'hero' => isset($camp['hero']) ? (string) $camp['hero'] : '',
+    $webUrl = '';
+    if (!$web) { $webUrl = $trk ? mail_site_url() . '/api/nlv.php?v=' . $camp['id'] . '.' . $s['id'] . '.' . nl_trk_sig($cfg, array('v', $camp['id'], $s['id'])) : mail_site_url() . '/'; }
+    $urls = nl_body_urls($body);
+    $lnk = function ($u) use ($trk, $urls, $camp, $s, $cfg, $useEn) {
+        if (!$trk) { return $u; }
+        $k = array_search($u, $urls, true); if ($k === false) { return $u; }
+        return mail_site_url() . '/api/nlt.php?c=' . $camp['id'] . '.' . $s['id'] . '.' . nl_trk_sig($cfg, array('c', $camp['id'], $s['id'], 'k:' . $k)) . '&k=' . $k . ($useEn ? '&l=en' : '');
+    };
+    $render = function () use ($Dz, $pick, $ctaArr, $useEn, $camp, $body, $subj, $tplF, $en, $fh, $ft, $cfg, $track, $webUrl, $lnk) {
+        return nld_render(array('design' => $Dz, 'webUrl' => $webUrl, 'link' => $lnk, 'en' => $useEn, 'subject' => $subj, 'title' => $pick('title'), 'preheader' => $pick('preheader'), 'hero' => isset($camp['hero']) ? (string) $camp['hero'] : '',
             'items' => nld_parse($body), 'cta' => $ctaArr, 'header' => trim($tplF['header'][$en ? 'en' : 'hu']), 'footHtml' => $fh, 'footText' => implode("\r\n\r\n", $ft),
             'card' => function ($pid) use ($cfg, $useEn, $track) { return nl_product_card($cfg, $pid, $useEn, $track); }));
     };
