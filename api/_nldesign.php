@@ -46,6 +46,7 @@ function nld_parse($body) {
             else { $items[] = array('prod', array($m[1])); }
             continue;
         }
+        if (preg_match('/^\s*\[\[kupon:([A-Za-z0-9_-]{3,24})\]\]\s*$/u', $ln, $m)) { $flush(); $items[] = array('coupon', strtoupper($m[1])); continue; }
         if (preg_match('/^\s*\[\[kep:(srv:[a-f0-9]{32}\.(?:jpg|png|webp|gif))\]\]\s*$/', $ln, $m)) { $flush(); $items[] = array('img', $m[1]); continue; }
         if (preg_match('/^\s*---+\s*$/', $ln)) { $flush(); $items[] = array('hr'); continue; }
         if (preg_match('/^\s*##\s+(.+)$/u', $ln, $m)) { $flush(); $items[] = array('h', trim($m[1])); continue; }
@@ -91,6 +92,19 @@ function nld_render($o) {
         }
         elseif ($it[0] === 'hr') { $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0"><tr><td align="center"><div style="width:64px;height:2px;background:' . $D['accent'] . ';opacity:.5;line-height:2px;font-size:0">&nbsp;</div></td></tr></table>'; $T[] = '* * *'; $T[] = ''; }
         elseif ($it[0] === 'img') { $u = nld_img_url($it[1]); if ($u !== '') { $H[] = '<img src="' . $esc($u) . '" width="536" alt="" style="display:block;width:100%;max-width:536px;height:auto;margin:6px 0 20px;border:0;border-radius:' . max(0, $r - 4) . 'px">'; } }
+        elseif ($it[0] === 'coupon') {
+            require_once __DIR__ . '/_coupon.php';
+            $cp = coupon_find($it[1]); $pct = $cp && isset($cp['percent']) ? (int) $cp['percent'] : 0;
+            $lbl = $en ? 'COUPON CODE' : 'KUPONKÓD';
+            $off = $pct > 0 ? ($en ? $pct . '% off' : $pct . '% kedvezmény') : '';
+            $how = $en ? 'Enter it in the “Coupon code” box at checkout.' : 'Írd be a pénztárban a „Kuponkód” mezőbe.';
+            $H[] = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:10px 0 24px"><tr><td align="center" style="border:2px dashed ' . $D['accent'] . ';border-radius:' . max(6, $r - 2) . 'px;padding:20px 16px;background:' . $D['bg'] . '">'
+                . '<div style="font-family:' . $bf . ';font-size:11px;letter-spacing:3px;color:' . $D['muted'] . '">' . $lbl . '</div>'
+                . '<div style="font-family:\'Courier New\',Courier,monospace;font-size:28px;font-weight:700;letter-spacing:4px;color:' . $D['accent'] . ';margin:6px 0 4px">' . $esc($it[1]) . '</div>'
+                . ($off !== '' ? '<div style="font-family:' . $ff . ';font-size:18px;color:' . $D['text'] . ';margin:2px 0 6px">' . $esc($off) . '</div>' : '')
+                . '<div style="font-family:' . $bf . ';font-size:13px;color:' . $D['muted'] . '">' . $esc($how) . '</div></td></tr></table>';
+            $T[] = $lbl . ': ' . $it[1] . ($off !== '' ? ' (' . $off . ')' : ''); $T[] = $how; $T[] = '';
+        }
         elseif ($it[0] === 'prod') {
             $cards = array();
             foreach ($it[1] as $pid) { $c = call_user_func($o['card'], $pid); if ($c) { $cards[] = $c->product; } }

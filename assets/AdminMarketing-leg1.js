@@ -89,7 +89,7 @@ function NewsletterPage(){
   let load=()=>shared()?api("newsletter.php",{action:"list"}).then(setData).catch(e=>setErr(e.message)):0;
   N.useEffect(()=>{load();let t=window.setInterval(()=>{if(!run)load()},30000);return()=>window.clearInterval(t)},[run]);
   let[trBusy,setTrBusy]=N.useState(false);
-  let trNow=()=>{if(!f.subject.trim()&&!f.body.trim())return;setTrBusy(true);window.__bkTrItems([{hu:f.subject,en:""},{hu:f.body,en:""},{hu:f.ctaLabel||"",en:""},{hu:f.title||"",en:""},{hu:f.preheader||"",en:""}]).then(r=>{setTrBusy(false);if(window.__bkTrErr&&window.__bkTrErr()){window.__bkToast&&window.__bkToast(window.__bkTrErr(),1);setErr("Az angol fordítás nem sikerült: "+window.__bkTrErr());return}setErr("");setF(x=>({...x,subjectEn:r[0]||x.subjectEn,bodyEn:r[1]?String(r[1]).replace(/\[\[\s*(?:termek|termék|product)\s*:\s*([A-Za-z0-9_-]+)\s*\]\]/gi,"[[termek:$1]]"):x.bodyEn,ctaLabelEn:r[2]||x.ctaLabelEn,titleEn:r[3]||x.titleEn||"",preheaderEn:r[4]||x.preheaderEn||""}))})};
+  let trNow=()=>{if(!f.subject.trim()&&!f.body.trim())return;setTrBusy(true);window.__bkTrItems([{hu:f.subject,en:""},{hu:f.body,en:""},{hu:f.ctaLabel||"",en:""},{hu:f.title||"",en:""},{hu:f.preheader||"",en:""}]).then(r=>{setTrBusy(false);if(window.__bkTrErr&&window.__bkTrErr()){window.__bkToast&&window.__bkToast(window.__bkTrErr(),1);setErr("Az angol fordítás nem sikerült: "+window.__bkTrErr());return}setErr("");setF(x=>({...x,subjectEn:r[0]||x.subjectEn,bodyEn:r[1]?String(r[1]).replace(/\[\[\s*(?:termek|termék|product)\s*:\s*([A-Za-z0-9_-]+)\s*\]\]/gi,"[[termek:$1]]").replace(/\[\[\s*(?:kupon|coupon)\s*:\s*([A-Za-z0-9_-]+)\s*\]\]/gi,(m,c)=>"[[kupon:"+c.toUpperCase()+"]]").replace(/\[\[\s*(?:kép|kep|image|picture)\s*:\s*(srv:[a-f0-9]{32}\.(?:jpg|png|webp|gif))\s*\]\]/gi,"[[kep:$1]]"):x.bodyEn,ctaLabelEn:r[2]||x.ctaLabelEn,titleEn:r[3]||x.titleEn||"",preheaderEn:r[4]||x.preheaderEn||""}))})};
   let payload=()=>({subject:f.subject,body:f.body,subjectEn:en?f.subjectEn:"",bodyEn:en?f.bodyEn:"",ctaLabel:f.ctaLabel,ctaLabelEn:en?f.ctaLabelEn:"",ctaUrl:f.ctaUrl,title:f.title||"",titleEn:en?f.titleEn||"":"",preheader:f.preheader||"",preheaderEn:en?f.preheaderEn||"":"",hero:f.hero||""});
   let test=(lang,dz,to)=>{setErr(null);setOk(null);api("newsletter.php",{action:"test",lang,design:dz||void 0,to:to&&to.length?to:void 0,...payload()}).then(j=>{setOk("A tesztlevél elment ide: "+j.to+" (a lábléc leiratkozó linkje a teszten nem működik; a „Megnyitás böngészőben” igen).");j.errors&&j.errors.length&&setErr("Nem ment ki: "+j.errors.join("; "))}).catch(e=>setErr(e.message))};
   let[pv,setPv]=N.useState(null),[pvLang,setPvLang]=N.useState("hu"),[pvW,setPvW]=N.useState(620),[pvBusy,setPvBusy]=N.useState(false);
@@ -167,7 +167,7 @@ function NlEditor({f,setF,en,setEn,trNow,trBusy,test,send,run,stop,data,cnt,edit
       B("• Felsorolás","Felsorolás pont (a sor elején - jel)",()=>line(field,tid,"- pont"),"nl-tb-ul"),
       B("— Elválasztó","Díszes elválasztó (---)",()=>line(field,tid,"---"),"nl-tb-hr"),
       B("🖼 Kép","Kép beszúrása a Fotókból",()=>setPk({field,tid}),"nl-tb-img"))};
-  let help=h("p",{style:{...S.sub,margin:"6px 0 0",fontSize:12}},"Üres sor = új bekezdés · ## = alcím · - = felsorolás · **szöveg** = félkövér · --- = elválasztó · két egymás alatti termék = kétoszlopos kártyák. Az előnézet magától frissül.");
+  let help=h("p",{style:{...S.sub,margin:"6px 0 0",fontSize:12}},"Üres sor = új bekezdés · ## = alcím · - = felsorolás · **szöveg** = félkövér · --- = elválasztó · két egymás alatti termék = kétoszlopos kártyák · [[kupon:KÓD]] = kuponkártya. Az előnézet magától frissül.");
   let tab=(k,l,n)=>h("button",{type:"button",onClick:()=>setStep(k),"data-testid":"nl-step-"+k,style:{flex:"1 1 auto",border:0,borderBottom:step===k?"2px solid #111827":"2px solid transparent",background:"none",padding:"10px 8px",fontSize:14,fontWeight:step===k?600:500,color:step===k?"#111827":"#6b7280",cursor:"pointer",whiteSpace:"nowrap"}},h("span",{style:{display:"inline-flex",width:20,height:20,borderRadius:999,background:step===k?"#111827":"#e5e7eb",color:step===k?"#fff":"#374151",fontSize:11,alignItems:"center",justifyContent:"center",marginRight:6}},n),l);
   let fld=(lbl,k,o)=>h("label",{style:{display:"block"}},h("span",{style:S.lab},lbl),o&&o.area?h("textarea",{style:{...S.inp,minHeight:o.rows||220,fontFamily:"inherit",lineHeight:1.55},value:f[k]||"",onChange:ev=>setF({...f,[k]:ev.target.value}),"data-testid":o.tid}):h("input",{style:S.inp,value:f[k]||"",maxLength:o&&o.max||150,placeholder:o&&o.ph,onChange:ev=>setF({...f,[k]:ev.target.value}),"data-testid":o&&o.tid}),o&&o.hint&&h("span",{style:{display:"block",fontSize:12,color:"#6b7280",marginTop:3}},o.hint));
   let heroUrl=f.hero?(window.__BK&&window.__BK.imgUrl?window.__BK.imgUrl(f.hero):""):"";
@@ -191,7 +191,7 @@ function NlEditor({f,setF,en,setEn,trNow,trBusy,test,send,run,stop,data,cnt,edit
           fld("Főcím (nem kötelező)","title",{tid:"nl-title",max:120,ph:"pl. Itt a tél – és vele az új színek"}),
           h("div",null,h("span",{style:S.lab},"Levél szövege *"),tb("body","nl-body"),
             h("textarea",{style:{...S.inp,minHeight:Math.min(1400,Math.max(460,(String(f.body).split("\n").length+4)*25)),fontFamily:"inherit",fontSize:15,lineHeight:1.6,padding:"12px 14px",resize:"vertical"},value:f.body,onChange:ev=>setF({...f,body:ev.target.value}),"data-testid":"nl-body"}),
-            h(NlProdPick,{field:"body",f,setF,tid:"nl-body"}),help),
+            h(NlProdPick,{field:"body",f,setF,tid:"nl-body"}),h(NlCouponPick,{field:"body",f,setF,tid:"nl-body"}),help),
           h("div",{style:{border:"1px solid #e5e7eb",borderRadius:10,padding:12,background:"#fafafa",display:"grid",gap:10,gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))"}},
             h("strong",{style:{gridColumn:"1/-1",fontSize:13}},"Kiemelt gomb a levél végén (nem kötelező, a kattintást méri a statisztika)"),
             fld("Gomb felirata","ctaLabel",{max:60,ph:"pl. Megnézem a webshopban",tid:"nl-cta-label"}),
@@ -217,7 +217,7 @@ function NlEditor({f,setF,en,setEn,trNow,trBusy,test,send,run,stop,data,cnt,edit
             fld("Subject (English) *","subjectEn",{tid:"nl-subject-en"}),
             fld("Preview text (English)","preheaderEn",{tid:"nl-preheader-en"}),
             fld("Headline (English)","titleEn",{tid:"nl-title-en",max:120}),
-            h("div",null,h("span",{style:S.lab},"Message (English) *"),tb("bodyEn","nl-body-en"),h("textarea",{style:{...S.inp,minHeight:Math.min(1400,Math.max(460,(String(f.bodyEn).split("\n").length+4)*25)),fontFamily:"inherit",fontSize:15,lineHeight:1.6,padding:"12px 14px",resize:"vertical"},value:f.bodyEn,onChange:ev=>setF({...f,bodyEn:ev.target.value}),"data-testid":"nl-body-en"}),h(NlProdPick,{field:"bodyEn",f,setF,tid:"nl-body-en",en:true})),
+            h("div",null,h("span",{style:S.lab},"Message (English) *"),tb("bodyEn","nl-body-en"),h("textarea",{style:{...S.inp,minHeight:Math.min(1400,Math.max(460,(String(f.bodyEn).split("\n").length+4)*25)),fontFamily:"inherit",fontSize:15,lineHeight:1.6,padding:"12px 14px",resize:"vertical"},value:f.bodyEn,onChange:ev=>setF({...f,bodyEn:ev.target.value}),"data-testid":"nl-body-en"}),h(NlProdPick,{field:"bodyEn",f,setF,tid:"nl-body-en",en:true}),h(NlCouponPick,{field:"bodyEn",f,setF,tid:"nl-body-en",en:true})),
             fld("Button label (English)","ctaLabelEn",{max:60}))),
         step==="send"&&h("div",{style:{display:"grid",gap:14}},
           h("div",{style:{...S.grid}},[["Címzett összesen",cnt.confirmed],["ebből magyar",cnt.confirmed-ne],["ebből angol",ne]].map(([l,n])=>h("div",{key:l,style:S.kpi},h("div",{style:S.kpiN},NF.format(n)),h("div",{style:S.kpiL},l)))),
@@ -543,6 +543,16 @@ function ProductTexts(){
       h("div",{style:{display:"grid",gap:14}},fld("soldout","title","Cím",0,90),fld("soldout","text","Szöveg",3,500),fld("soldout","button","Gomb felirata",0,40),foot("soldout"))));
 }
 
+function NlCouponPick({field,f,setF,tid,en}){
+  let[list,setList]=N.useState(null),[sel,setSel]=N.useState("");
+  N.useEffect(()=>{if(!shared())return;api("coupons.php",{action:"list"}).then(j=>setList((j.coupons||[]).filter(c=>!c.disabled&&!(c.max>0&&c.used>=c.max)))).catch(()=>setList([]))},[]);
+  let ins=()=>{if(!sel)return;let el=document.querySelector('[data-testid="'+tid+'"]'),v=String(f[field]||""),pos=el&&typeof el.selectionStart==="number"?el.selectionStart:v.length;let before=v.slice(0,pos),after=v.slice(pos);let tok=(before&&!before.endsWith("\n")?"\n":"")+"[[kupon:"+sel+"]]"+(after.startsWith("\n")?"":"\n");setF({...f,[field]:before+tok+after});setSel("")};
+  if(!list)return null;
+  return h("div",{style:{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:6},"data-testid":"nl-couponpick-"+field},
+    h("select",{style:{...S.inp,width:"auto",minWidth:220,padding:"6px 8px",fontSize:13},value:sel,onChange:ev=>setSel(ev.target.value),"data-testid":"nl-coupon-sel-"+field,disabled:!list.length},h("option",{value:""},list.length?(en?"Insert a coupon…":"Kupon beszúrása…"):"Nincs aktív kupon (Kuponok oldal)"),list.map(c=>h("option",{key:c.code,value:c.code},c.code+" – "+c.percent+"%"+(c.max>0?" (még "+Math.max(0,c.max-c.used)+" db)":"")))),
+    h("button",{type:"button",style:{...S.btn,opacity:sel?1:.5},disabled:!sel,onClick:ins,"data-testid":"nl-coupon-ins-"+field},"Beszúrás a kurzorhoz"),
+    h("span",{style:{fontSize:12,color:"#6b7280",flex:"1 1 240px"}},"Feltűnő kuponkártyaként jelenik meg (kód, kedvezmény, beváltási tudnivaló)."));
+}
 function NlProdPick({field,f,setF,tid,en}){
   let{products}=useStore();let list=(products||[]).filter(p=>p&&p.active!==false);
   let[sel,setSel]=N.useState("");
