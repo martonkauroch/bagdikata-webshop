@@ -248,13 +248,24 @@ if ($act === 'preview') {
 }
 if ($act === 'test') {
     $dr = nl_draft($d);
-    if (rl_blocked('nltest', 20, 3600)) { fail(429, 'Túl sok tesztlevél. Próbáld később.'); }
-    rl_hit('nltest', 3600);
     $lang = (isset($d->lang) && $d->lang === 'en') ? 'en' : 'hu';
-    $fake = array('id' => '0000000000000000', 'email' => $cfg['admin_email'], 'lang' => $lang, 'consentAt' => date('c'));
-    $err = nl_send_one($cfg, $dr, $fake, true);
-    if ($err) { fail(502, 'A tesztlevél küldése nem sikerült: ' . $err); }
-    json_out(array('ok' => true, 'to' => $cfg['admin_email']));
+    $tos = array();
+    foreach ((isset($d->to) && is_array($d->to) ? array_slice($d->to, 0, 5) : array()) as $a) { if (is_string($a) && mail_valid(trim($a))) { $tos[strtolower(trim($a))] = trim($a); } }
+    if (!$tos) { $tos = array(strtolower($cfg['admin_email']) => $cfg['admin_email']); }
+    if (isset($d->design) && is_object($d->design)) { $GLOBALS['bk_nl_design'] = nld_clean(json_decode(json_encode($d->design), true)); }
+    $Dz = isset($GLOBALS['bk_nl_design']) ? $GLOBALS['bk_nl_design'] : nld_get();
+    $sent = array(); $errs = array();
+    foreach ($tos as $to) {
+        if (rl_blocked('nltest', 30, 3600)) { $errs[] = 'túl sok tesztlevél egy órán belül'; break; }
+        rl_hit('nltest', 3600);
+        $GLOBALS['bk_nl_weburl'] = mail_site_url() . '/api/nlv.php?t=' . nl_testview_save($dr, $Dz, $lang, $to);
+        $fake = array('id' => '0000000000000000', 'email' => $to, 'lang' => $lang, 'consentAt' => date('c'));
+        $err = nl_send_one($cfg, $dr, $fake, true);
+        if ($err) { $errs[] = $to . ': ' . $err; } else { $sent[] = $to; }
+    }
+    unset($GLOBALS['bk_nl_weburl']);
+    if (!$sent) { fail(502, 'A tesztlevél küldése nem sikerült: ' . implode('; ', $errs)); }
+    json_out(array('ok' => true, 'to' => implode(', ', $sent), 'errors' => $errs));
 }
 if ($act === 'campaign_create') {
     $dr = nl_draft($d);

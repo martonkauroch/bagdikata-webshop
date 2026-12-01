@@ -349,6 +349,17 @@ function nl_sched_run($cfg, $maxSec = 40) {
     @unlink($lock);
     return $n;
 }
+function nl_testview_save($dr, $design, $lang, $email) {
+    $tok = bin2hex(random_bytes(12)); $now = time();
+    mutate_json('nl_testviews', function ($cur) use ($tok, $dr, $design, $lang, $email, $now) {
+        $a = is_array($cur) || is_object($cur) ? json_decode(json_encode($cur), true) : array(); if (!is_array($a)) { $a = array(); }
+        foreach ($a as $k => $v) { if (!isset($v['at']) || $v['at'] < $now - 30 * 86400) { unset($a[$k]); } }
+        $a[$tok] = array('d' => $dr, 'z' => $design, 'l' => $lang, 'e' => $email, 'at' => $now);
+        if (count($a) > 40) { $a = array_slice($a, -40, null, true); }
+        return $a;
+    });
+    return $tok;
+}
 function nl_body_urls($body) {
     preg_match_all('#https?://[^\s<>"\']+[^\s<>"\'.,;:!?)]#u', (string) $body, $m);
     return array_values(array_unique($m[0]));
@@ -411,7 +422,7 @@ function nl_send_one($cfg, $camp, $s, $preview = false, $capture = false, $web =
     if (!empty($camp['ctaLabel']) && !empty($camp['ctaUrl'])) { $ctaArr = array($cl, $href); }
     $track = $trk ? array($camp['id'], $s['id']) : null;
     $webUrl = '';
-    if (!$web) { $webUrl = $trk ? mail_site_url() . '/api/nlv.php?v=' . $camp['id'] . '.' . $s['id'] . '.' . nl_trk_sig($cfg, array('v', $camp['id'], $s['id'])) : mail_site_url() . '/'; }
+    if (!$web) { $webUrl = $trk ? mail_site_url() . '/api/nlv.php?v=' . $camp['id'] . '.' . $s['id'] . '.' . nl_trk_sig($cfg, array('v', $camp['id'], $s['id'])) : (array_key_exists('bk_nl_weburl', $GLOBALS) ? (string) $GLOBALS['bk_nl_weburl'] : mail_site_url() . '/'); }
     $urls = nl_body_urls($body);
     $lnk = function ($u) use ($trk, $urls, $camp, $s, $cfg, $useEn) {
         if (!$trk) { return $u; }
