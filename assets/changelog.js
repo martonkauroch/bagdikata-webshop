@@ -1,4 +1,5 @@
 window.__BK_CHANGELOG=[
+{v:"1.79.1",d:"2026-12-01",c:["Hírlevél: a személyes megszólítás ({nev}) funkció kivéve – az eszköztár „Megszólítás” gombja és a Megjelenés fül beállítása megszűnt"]},
 {v:"1.78.2",d:"2026-12-01",c:["Hírlevél „Fontos” doboz új kinézet: külső keret, belül eltérő (meleg homok) háttér szaggatott „varrás” vonallal, csillagos cím; a keret, a háttér és a szöveg színe a Megjelenés fülön állítható, mind a 4 stíluskészlethez saját illő színekkel"]},
 {v:"1.78.1",d:"2026-12-01",c:["Hírlevél: a végleges kiküldés és az időzítés kétszer kér megerősítést – először egy összefoglaló kérdés (címzettek száma, tárgy, időpont), majd egy szó begépelése (KIKÜLDÖM / IDŐZÍTEM); Mégse vagy elírás esetén semmi nem megy ki"]},
 {v:"1.78.0",d:"2026-12-01",c:["Hírlevél: új „Fontos” kiemelt doboz – teli, színes (kiemelő színű) háttér, nagyobb, elegáns betű, középre igazítva, opcionális címmel; eszköztár-gomb „❗ Fontos” (a kijelölt sorokat dobozba teszi), jelölése a sor elején !! (a !! ## sor a doboz címe)"]},
